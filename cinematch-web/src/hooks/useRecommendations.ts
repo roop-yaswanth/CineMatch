@@ -1,18 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   apiMultiRecommendations,
   apiRecommendationAction,
   apiAnalyticsSwipe,
   apiTrendingHero,
   apiGetHistory,
+  apiSimilarMovies,
   readHistoryCache,
   writeHistoryCache,
   invalidateHistoryCache,
   isSessionExpiredError,
   languageLabel,
   prefetchPosters,
+  prefetchPostersWithin,
+  type HistoryItem,
   type MultiBucketResponse,
   type Recommendation,
   type RecommendationPreferences,
@@ -20,11 +23,18 @@ import {
   type UserSession,
 } from "@/lib/api";
 import { preferencesFromProfile, recommendationId } from "@/domain/types/movie";
+import { pickAnchors, type TasteAnchor } from "@/lib/taste";
 import type { Collection } from "@/components/dashboard/CollectionOverlay";
 import type { DetailMovie } from "@/components/modals/MovieDetailModal";
 
 export type RecommendationAction = "love" | "like" | "dislike" | "remove" | "watchlist" | "skip" | "remove_rating" | "remove_watchlist" | "not_watched";
 export type StackId = "hollywood" | "matched" | "other" | string;
+
+/** "Because you liked {anchor}" rail source: titles similar to one the user rated up. */
+export interface AnchorRail {
+  anchor: TasteAnchor;
+  movies: Recommendation[];
+}
 
 export interface Stack {
   id: StackId;
@@ -62,8 +72,27 @@ function bucketFetchK(preferences: RecommendationPreferences): number {
   return Math.max(60, Math.min(BUCKET_FETCH, Math.ceil(450 / buckets)));
 }
 
+// Writes are coalesced and flushed when the main thread is idle. The payload
+// is ~450 movies with overviews (hundreds of KB of JSON); serialising it
+// synchronously on every like/watchlist tap showed up directly in INP.
+const pendingRecsWrites = new Map<string, RecsCache>();
+let recsFlushScheduled = false;
+
+function flushRecsWrites() {
+  recsFlushScheduled = false;
+  for (const [userId, data] of pendingRecsWrites) {
+    try {
+      localStorage.setItem(`${RECS_CACHE_KEY}_${userId}`, JSON.stringify(data));
+    } catch { /* localStorage full */ }
+  }
+  pendingRecsWrites.clear();
+}
+
 function readRecsCache(userId: string): RecsCache | null {
   if (typeof window === "undefined") return null;
+  // A write still waiting for idle time is the freshest copy.
+  const pending = pendingRecsWrites.get(userId);
+  if (pending) return Date.now() - pending.ts > RECS_CACHE_TTL_MS ? null : pending;
   try {
     const raw = localStorage.getItem(`${RECS_CACHE_KEY}_${userId}`);
     if (!raw) return null;
@@ -79,12 +108,14 @@ function readRecsCache(userId: string): RecsCache | null {
 
 function writeRecsCache(userId: string, data: Omit<RecsCache, "ts">) {
   if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(
-      `${RECS_CACHE_KEY}_${userId}`,
-      JSON.stringify({ ...data, ts: Date.now() })
-    );
-  } catch { /* localStorage full */ }
+  pendingRecsWrites.set(userId, { ...data, ts: Date.now() });
+  if (recsFlushScheduled) return;
+  recsFlushScheduled = true;
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(flushRecsWrites, { timeout: 2000 });
+  } else {
+    setTimeout(flushRecsWrites, 300);
+  }
 }
 
 function partitionFromBuckets(
@@ -213,6 +244,17 @@ export function useRecommendations(
     return new Set(historyIds);
   });
   const ratedIdsRef = useRef<Set<number>>(new Set(initialRatedIds));
+  const [history, setHistory] = useState<HistoryItem[]>(() =>
+    typeof window !== "undefined" && session?.session_id
+      ? readHistoryCache<HistoryItem>(session.session_id) ?? []
+      : []
+  );
+  // A title rated up during this visit becomes the first "Because you liked"
+  // anchor — but only once the user steps away (tab hidden / leaves the
+  // page). Swapping a rail under the cursor right after a like was jarring.
+  const pendingAnchorRef = useRef<TasteAnchor | null>(null);
+  const [liveAnchor, setLiveAnchor] = useState<TasteAnchor | null>(null);
+  const [anchorRails, setAnchorRails] = useState<AnchorRail[]>([]);
 
   const [initialSeenIds] = useState<Set<number>>(() => {
     const set = new Set<number>((initialCache?.seenIds ?? []).map(Number));
@@ -417,7 +459,9 @@ export function useRecommendations(
           ...Object.values(resp.buckets.regional || {}).flat(),
           ...(resp.buckets.global || []),
         ];
-        await prefetchPosters(allMovies);
+        // Bounded: the user is staring at a skeleton here. Posters that miss
+        // the budget resolve in place on their cards.
+        await prefetchPostersWithin(allMovies, 700);
 
         if (myToken !== generateTokenRef.current) return;
 
@@ -542,6 +586,16 @@ export function useRecommendations(
       if (action !== "not_watched" && action !== "skip") {
         ratedIdsRef.current.add(tmdbId);
       }
+      if (action === "love" || action === "like") {
+        const y = typeof movie.year === "number" ? movie.year : parseInt(String(movie.year ?? ""), 10);
+        pendingAnchorRef.current = {
+          tmdbId,
+          title: movie.title,
+          year: Number.isFinite(y) ? y : undefined,
+          language: movie.original_language ?? undefined,
+          genre: ("primary_genre" in movie ? movie.primary_genre : undefined) ?? movie.genres?.[0],
+        };
+      }
       seenIdsRef.current.add(tmdbId);
       setSeenMovieIds((prev) => {
         const next = new Set(prev);
@@ -648,6 +702,7 @@ export function useRecommendations(
     [generate, onLogout, onSessionUpdate, preferences, session.session_id, silentRefresh]
   );
 
+
   const appliedPrefsKeyRef = useRef<string>(JSON.stringify(preferences));
   useEffect(() => {
     const nextPrefs = preferencesFromProfile(session.profile);
@@ -665,6 +720,7 @@ export function useRecommendations(
       .then((history) => {
         if (cancelled || !Array.isArray(history)) return;
         writeHistoryCache(session.session_id, history);
+        setHistory(history);
         const ratedHistory = history.filter((h) => h.rating !== "not_watched");
         const ids = ratedHistory.map((h) => Number(h.tmdb_id)).filter(Boolean);
         if (ids.length === 0) return;
@@ -706,6 +762,46 @@ export function useRecommendations(
       });
     return () => { cancelled = true; };
   }, [preferences.languages, preferences.genres, preferences.region]);
+
+  // Apply the pending anchor when the page is hidden, so the rails are
+  // already updated when the user comes back. Leaving the dashboard
+  // unmounts this hook; the next visit rebuilds anchors from fresh history.
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState !== "hidden") return;
+      const pending = pendingAnchorRef.current;
+      if (pending) setLiveAnchor((prev) => (prev?.tmdbId === pending.tmdbId ? prev : pending));
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+
+  const anchors = useMemo(() => pickAnchors(history, liveAnchor, 2), [history, liveAnchor]);
+
+  useEffect(() => {
+    if (!session?.session_id || anchors.length === 0) return;
+    let cancelled = false;
+    const langs = (preferences.languages ?? []).filter(Boolean);
+    Promise.all(
+      anchors.map((a) =>
+        apiSimilarMovies(a.tmdbId, session.session_id, 30, {
+          title: a.title,
+          year: a.year,
+          lang: a.language,
+          genres: a.genre ? [a.genre] : undefined,
+          // Keep anchor rails inside the user's languages (dashboard rule:
+          // only the World rail may source outside them).
+          preferredLanguages: langs.length ? langs : undefined,
+          selectedLanguagesOnly: langs.length > 0,
+        })
+          .then((movies) => ({ anchor: a, movies }))
+          .catch(() => ({ anchor: a, movies: [] as Recommendation[] }))
+      )
+    ).then((rails) => {
+      if (!cancelled) setAnchorRails(rails.filter((r) => r.movies.length > 0));
+    });
+    return () => { cancelled = true; };
+  }, [anchors, preferences.languages, session.session_id]);
 
   const loadMoreForCollection = useCallback(
     async (col: Collection): Promise<Recommendation[] | null> => {
@@ -776,6 +872,8 @@ export function useRecommendations(
     preferences,
     trendingHero,
     seenMovieIds,
+    history,
+    anchorRails,
     handleAction,
     loadMoreForCollection,
     refresh: () => void generate(preferences),

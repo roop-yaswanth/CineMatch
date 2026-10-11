@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { isBlockedCountry } from "@/lib/geo";
 
 /**
  * Server-side route gate
@@ -8,6 +9,15 @@ const PROTECTED = ["/dashboard", "/onboarding", "/your-likes", "/search", "/expl
 
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
+
+  // Not offered in CN/RU (see src/lib/geo.ts). 451 = Unavailable For Legal
+  // Reasons; the legal pages stay reachable (excluded in the matcher).
+  if (isBlockedCountry(req.headers.get("x-vercel-ip-country"))) {
+    const url = req.nextUrl.clone();
+    url.pathname = "/unavailable";
+    url.search = "";
+    return NextResponse.rewrite(url, { status: 451 });
+  }
   const cmAuth = req.cookies.get("cm_auth")?.value;
   const signedIn = Boolean(cmAuth);
 
@@ -41,13 +51,9 @@ export function proxy(req: NextRequest) {
 }
 
 export const config = {
+  // Every page except framework assets, API routes (they check the country
+  // themselves), static files, and the pages a blocked visitor may still read.
   matcher: [
-    "/",
-    "/dashboard/:path*",
-    "/onboarding/:path*",
-    "/your-likes/:path*",
-    "/search/:path*",
-    "/explore/:path*",
-    "/login",
+    "/((?!_next/|api/|unavailable|privacy|terms|about|sw\\.js|manifest\\.json|robots\\.txt|sitemap\\.xml|.*\\.(?:png|jpg|jpeg|svg|ico|webp|avif|js|css|txt|xml|json|woff2?)$).*)",
   ],
 };

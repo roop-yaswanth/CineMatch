@@ -5,6 +5,7 @@ import { Modal } from "@/design-system/components/Modal";
 import { Button } from "@/design-system/components/Button";
 import { REGION_OPTIONS, AGE_GROUP_OPTIONS } from "@/lib/api";
 import { LANGUAGES, GENRES } from "@/lib/preferences";
+import PrivacyControls from "@/components/PrivacyControls";
 
 interface Preferences {
   languages: string[];
@@ -94,6 +95,13 @@ export default function PreferencesModal({ preferences, onUpdate, onClose, mode 
               onClick={() => setLocalPrefs((p) => ({ ...p, include_classics: !p.include_classics }))}
             />
           </FilterSection>
+        )}
+
+        {mode === "recommendations" && (
+          <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <h3 className="h-eyebrow" style={{ margin: 0 }}>Privacy &amp; data</h3>
+            <PrivacyControls />
+          </section>
         )}
       </div>
     </Modal>

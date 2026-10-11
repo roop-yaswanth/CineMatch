@@ -7,6 +7,7 @@ import {
   type RecommendationPreferences,
   type TrendingHeroResponse,
 } from "@/lib/api";
+import { whyForYou, type TasteAnchor, type TasteSignals } from "@/lib/taste";
 
 export interface StackLike {
   id: string;
@@ -101,12 +102,56 @@ function interleaveRoundRobin<T>(arrays: T[][]): T[] {
   return result;
 }
 
-/** Ensures that the first `count` movies in any rail are guaranteed hit films
- *  ranked by prominence score, with deeper catalog items trailing.
+/** Personal fit in [0,1]: the percentile of the model's fused score within
+ *  the bucket a movie came from. Scores are min-max normalised per bucket on
+ *  the backend, so only within-bucket ranks are meaningful. Movies from
+ *  payloads without scores (old caches, pre-score backend) get no entry and
+ *  every consumer falls back to prominence-only ordering. */
+export type FitMap = Map<number, number>;
+
+function computePersonalFit(buckets: Recommendation[][]): FitMap {
+  const fit: FitMap = new Map();
+  for (const bucket of buckets) {
+    const scored = bucket.filter((m) => typeof m.score === "number" && Number.isFinite(m.score));
+    if (scored.length < 3) continue;
+    const sorted = [...scored].sort((a, b) => (b.score as number) - (a.score as number));
+    sorted.forEach((m, i) => {
+      const id = recommendationId(m);
+      if (!fit.has(id)) fit.set(id, 1 - i / (sorted.length - 1));
+    });
+  }
+  return fit;
+}
+
+/** Weight of personal fit vs. acclaim when ordering a rail's hit lead. */
+const LEAD_FIT_WEIGHT = 0.65;
+
+/** Order a single-language pool for the lead: the candidate set is still the
+ *  pool's most prominent titles (2× the lead size — the "hits first"
+ *  contract), but within it the order follows personal fit blended with
+ *  acclaim, so every user doesn't open on the same blockbusters. */
+function leadOrder(arr: Recommendation[], count: number, fit?: FitMap): Recommendation[] {
+  const byProm = [...arr].sort((a, b) => prominenceScore(b) - prominenceScore(a));
+  if (!fit || fit.size === 0 || !byProm.some((m) => fit.has(recommendationId(m)))) return byProm;
+  const hitPool = byProm.slice(0, Math.max(count * 2, 24));
+  const n = hitPool.length;
+  const key = new Map<Recommendation, number>();
+  hitPool.forEach((m, i) => {
+    const promPct = n > 1 ? 1 - i / (n - 1) : 1;
+    const f = fit.get(recommendationId(m)) ?? 0.5; // unscored: neutral
+    key.set(m, LEAD_FIT_WEIGHT * f + (1 - LEAD_FIT_WEIGHT) * promPct);
+  });
+  hitPool.sort((a, b) => (key.get(b) ?? 0) - (key.get(a) ?? 0));
+  return [...hitPool, ...byProm.slice(n)];
+}
+
+/** Ensures that the first `count` movies in any rail are drawn from the
+ *  pool's hit films, ordered by personal fit × acclaim (see `leadOrder`),
+ *  with deeper catalog items trailing.
  *  When multiple languages are present, top hits are round-robin interleaved across
  *  all represented languages so no single language (e.g. English) monopolizes the head,
  *  and the tail continues alternating so items are never chunked into solid language blocks. */
-function ensureHitLead(movies: Recommendation[], count = 15): Recommendation[] {
+function ensureHitLead(movies: Recommendation[], count = 15, fit?: FitMap): Recommendation[] {
   if (!movies || movies.length === 0) return [];
   if (movies.length <= 1) return [...movies];
 
@@ -117,20 +162,20 @@ function ensureHitLead(movies: Recommendation[], count = 15): Recommendation[] {
     byLang.get(lg)!.push(m);
   }
 
-  // Single-language pool: standard prominence sort
+  // Single-language pool
   if (byLang.size <= 1) {
-    const sorted = [...movies].sort((a, b) => prominenceScore(b) - prominenceScore(a));
+    const sorted = leadOrder(movies, count, fit);
     const leadHits = sorted.slice(0, count);
     const leadHitIds = new Set(leadHits.map((m) => recommendationId(m)));
     const remaining = movies.filter((m) => !leadHitIds.has(recommendationId(m)));
     return [...leadHits, ...remaining];
   }
 
-  // Multi-language pool: sort hits within each language by prominence, then round-robin
+  // Multi-language pool: order hits within each language, then round-robin
   // interleave so each language's blockbusters lead fairly together
   const sortedByLang: Recommendation[][] = [];
   for (const [, arr] of byLang) {
-    sortedByLang.push([...arr].sort((a, b) => prominenceScore(b) - prominenceScore(a)));
+    sortedByLang.push(leadOrder(arr, count, fit));
   }
 
   const interleaved = interleaveRoundRobin(sortedByLang);
@@ -172,11 +217,18 @@ const GENRE_SHELF_TITLES: Record<string, string> = {
   "Western": "Outlaws & Open Plains",
 };
 
+export interface AnchorRailInput {
+  anchor: TasteAnchor;
+  movies: Recommendation[];
+}
+
 export function buildShelves(
   stacks: StackLike[],
   preferences: RecommendationPreferences,
   trendingHero?: TrendingHeroResponse | null,
-  seenIds?: Set<number>
+  seenIds?: Set<number>,
+  anchorRails: AnchorRailInput[] = [],
+  taste: TasteSignals | null = null
 ): { heroMovies: Recommendation[]; shelves: Shelf[] } {
   const byId = new Map<string, StackLike>();
   for (const s of stacks) byId.set(s.id, s);
@@ -217,6 +269,16 @@ export function buildShelves(
 
   const discoveryPool = dedupe(world?.movies ?? []);
 
+  // Personal fit per source bucket (each regional language, Hollywood, World).
+  const personalFit = computePersonalFit([
+    ...Object.entries(matched?.byLanguage ?? {})
+      .filter(([lg]) => lg !== "_merged")
+      .map(([, arr]) => arr ?? []),
+    ...(matched?.byLanguage && Object.keys(matched.byLanguage).length > 0 ? [] : [matched?.movies ?? []]),
+    hollywood?.movies ?? [],
+    world?.movies ?? [],
+  ]);
+
   // Fallback to broader master pool only if preferred pool is empty
   const basePool = preferredPool.length >= MIN_SHELF ? preferredPool : dedupe([...preferredPool, ...discoveryPool]);
 
@@ -243,7 +305,7 @@ export function buildShelves(
     // serves buckets hit-led already; re-assert here because category
     // filters (fresh-year sort, genre membership, gems window) reorder the
     // pool after it left the server.
-    const ordered = opts.skipHitLead ? unused : ensureHitLead(unused, 15);
+    const ordered = opts.skipHitLead ? unused : ensureHitLead(unused, 15, personalFit);
     const movies = ordered.slice(0, visibleCap);
     const reserveCount = opts.reserve ?? 0;
     const deep = ordered.slice(visibleCap);
@@ -310,15 +372,32 @@ export function buildShelves(
   const normProminence = (m: Recommendation): number =>
     langPercentile.get(recommendationId(m)) ?? 0;
 
+  // "Your Top 10 Matches" must actually be matches: rank by the model's
+  // personal fit blended with per-language acclaim (the 7.0 floor below still
+  // guarantees quality). Without scores this is acclaim-only, as before.
+  const hasFit = personalFit.size > 0;
+  const matchRank = (m: Recommendation): number => {
+    if (!hasFit) return normProminence(m);
+    const f = personalFit.get(recommendationId(m)) ?? 0.5;
+    return 0.6 * f + 0.4 * normProminence(m);
+  };
+
+  // With fit in play, also require the top half of per-language acclaim so a
+  // niche high-scoring title can't take a "Top 10" slot from known films.
   const acclaimedCandidates = [...curatedSource]
-    .filter((m) => !usedIds.has(Number(recommendationId(m))) && ratingOf(m) >= 7.0)
-    .sort((a, b) => normProminence(b) - normProminence(a));
+    .filter(
+      (m) =>
+        !usedIds.has(Number(recommendationId(m))) &&
+        ratingOf(m) >= 7.0 &&
+        (!hasFit || normProminence(m) >= 0.5)
+    )
+    .sort((a, b) => matchRank(b) - matchRank(a));
   const baseAcclaimed =
     acclaimedCandidates.length >= 10
       ? acclaimedCandidates
       : [...curatedSource]
         .filter((m) => !usedIds.has(Number(recommendationId(m))))
-        .sort((a, b) => normProminence(b) - normProminence(a));
+        .sort((a, b) => matchRank(b) - matchRank(a));
 
   // Multi-language fair allocation: group acclaimed candidates by language
   // and round-robin interleave so every user-selected language gets fair, alternating
@@ -371,20 +450,23 @@ export function buildShelves(
 
     // Shuffle with epoch seed and take top 3
     const shuffled = epochShuffle(trendPool, trendingEpoch);
-    const trendingPicks = shuffled.slice(0, 3).map((m) => ({ ...m, reason: undefined }));
+    const trendingPicks = shuffled
+      .slice(0, 2)
+      .map((m) => ({ ...m, kicker: "Trending now" }));
 
-    // 2 personal picks from the acclaimed pool
+    // 3 personal picks from the acclaimed pool
     const trendingIds = new Set(trendingPicks.map((m) => Number(recommendationId(m))));
     const personalPicks = acclaimedPool
       .filter((m) => !trendingIds.has(Number(recommendationId(m))))
-      .slice(0, 2)
-      .map((m) => ({ ...m, reason: undefined }));
+      .slice(0, 3);
 
-    // Interleave: trending, personal, trending, personal, trending
+    // Interleave personal, trending, personal, trending, … — the first
+    // billboard (the LCP and the first impression) is always made for this
+    // user; trending slots keep the rotation feeling current.
     heroMovies = [];
     let ti = 0, pi = 0;
     for (let slot = 0; slot < 5; slot++) {
-      if (slot % 2 === 0 && ti < trendingPicks.length) {
+      if (slot % 2 === 1 && ti < trendingPicks.length) {
         heroMovies.push(trendingPicks[ti++]);
       } else if (pi < personalPicks.length) {
         heroMovies.push(personalPicks[pi++]);
@@ -428,11 +510,18 @@ export function buildShelves(
     );
     for (const m of fillCandidates) {
       if (heroMovies.length >= 5) break;
-      heroMovies.push({ ...m, reason: undefined });
+      heroMovies.push(m);
       existingHeroIds.add(Number(recommendationId(m)));
     }
   }
-  heroMovies = heroMovies.map((m) => ({ ...m, reason: undefined }));
+  // Billboard copy: a kicker and one true sentence on why it's here. The
+  // backend's `reason` is model jargon ("genre overlap • strong collaborative
+  // match"), so it is replaced with taste-derived copy.
+  heroMovies = heroMovies.map((m, i) => ({
+    ...m,
+    kicker: m.kicker ?? (i === 0 ? "Top pick for you" : "Picked for you"),
+    reason: whyForYou(m, taste),
+  }));
 
   // Mark all hero movies as used so they never duplicate on the rails below
   for (const m of heroMovies) {
@@ -451,6 +540,27 @@ export function buildShelves(
       hideSeeAll: true,
     });
   }
+
+  /* ── 1a · "Because you liked {title}" — anchored on the user's own recent
+     loves (or a title rated up this visit). The strongest personalization
+     signal a rail can carry, and it visibly changes when the user acts. ── */
+  anchorRails.forEach((rail, i) => {
+    const taken = takeFrom(rail.movies, THEME_VISIBLE, {
+      seed: `anchor-${rail.anchor.tmdbId}`,
+      minNeeded: 6,
+      skipHitLead: true, // similarity order IS the point of this rail
+    });
+    if (!taken) return;
+    shelves.push({
+      id: `because-${i}`,
+      eyebrow: "Because you liked",
+      title: rail.anchor.title,
+      variant: "poster",
+      movies: taken.movies,
+      // "See all" would back-fill with generic picks unrelated to the anchor.
+      hideSeeAll: true,
+    });
+  });
 
   /* ── 1b · Dynamic "From the Vision of [Director]" mini-shelf ──
      Appears only when one creator dominates the user's preferred pool with

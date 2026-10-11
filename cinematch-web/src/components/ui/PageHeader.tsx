@@ -4,8 +4,10 @@
  * One canonical sticky page header.
  */
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
+import { useScrolledPast } from "@/hooks/usePageShell";
 import BackButton from "@/components/ui/BackButton";
 import { DesktopNavTabs } from "@/components/shared/DesktopNavTabs";
 import { IconCineMatch } from "@/components/shared/icons";
@@ -45,9 +47,14 @@ export default function PageHeader({
   showNavTabs = false,
 }: Props) {
   const router = useRouter();
+  // Nav pages without a sub-row (Explore, Likes) use the same detached
+  // islands as the dashboard on desktop. Pages with a sub-row (Search's
+  // input) keep the glass band so the row never floats over content.
+  const floating = showNavTabs && !children;
+  const scrolled = useScrolledPast(2);
   return (
     <header
-      className="glass page-header-root"
+      className={`glass page-header-root${floating ? " page-header--floating" : ""}${floating && scrolled ? " is-scrolled" : ""}`}
       style={{
         position: sticky ? "sticky" : "relative",
         top: 0,
@@ -76,14 +83,14 @@ export default function PageHeader({
             </div>
           )}
           {showNavTabs && (
-            <div
+            <Link
+              href="/dashboard"
               className="heading-display dash-brand desktop-only"
-              onClick={() => router.push("/dashboard")}
-              style={{ cursor: "pointer" }}
+              aria-label="CineMatch home"
             >
               <IconCineMatch size={22} />
               <span className="dash-brand-text">CineMatch</span>
-            </div>
+            </Link>
           )}
           {hideBackButton && !showNavTabs && <div style={{ width: "44px" }} />}
         </div>
@@ -92,7 +99,7 @@ export default function PageHeader({
           {showNavTabs ? (
             <>
               <div className="desktop-header-tabs">
-                <DesktopNavTabs />
+                <DesktopNavTabs variant="capsule" />
               </div>
               <h1 className="page-header-title mobile-header-title">
                 {title}

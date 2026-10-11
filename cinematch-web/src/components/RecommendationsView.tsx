@@ -14,16 +14,17 @@ import { AnimatePresence, motion } from "framer-motion";
 
 import HeroCarousel from "@/components/dashboard/HeroCarousel";
 import { ShelfRow, type QuickAction } from "@/components/dashboard/ShelfRow";
+import { DashTopbar } from "@/components/dashboard/DashTopbar";
+import { deriveTaste } from "@/lib/taste";
+import type { HeroPalette } from "@/lib/heroPalette";
 import CollectionOverlay, { type Collection } from "@/components/dashboard/CollectionOverlay";
 import { buildShelves, type Shelf } from "@/components/dashboard/shelves";
 import EmptyState from "@/components/ui/EmptyState";
 import { useSession } from "@/context/SessionContext";
-import { useHideOnScroll, useScrollProgress } from "@/hooks/usePageShell";
 import type { DetailMovie } from "@/components/modals/MovieDetailModal";
 import { prefetchBackdrops } from "@/lib/usePoster";
 
-import MobileMenu, { DesktopNavTabs } from "@/components/MobileMenu";
-import { IconCineMatch } from "@/components/shared/icons";
+import MobileMenu from "@/components/MobileMenu";
 import {
   type Recommendation,
   type UserSession,
@@ -65,14 +66,12 @@ export default function RecommendationsView({
     preferences,
     trendingHero,
     seenMovieIds,
+    history,
+    anchorRails,
     handleAction,
     loadMoreForCollection,
     refresh,
   } = useRecommendations(session, onSessionUpdate, onLogout);
-
-  // header hides on scroll down, shows on scroll up; progress bar reflects scroll depth.
-  const headerHidden = useHideOnScroll(60);
-  const scrollProgress = useScrollProgress();
 
   // Track the OPEN shelf by id, not by snapshot: the collection is derived
   // from live shelves below, so a skip/like inside the detail modal (which
@@ -80,12 +79,27 @@ export default function RecommendationsView({
   const [activeMovie, setActiveMovie] = useState<DetailMovie | null>(null);
   const [activeCollection, setActiveCollection] = useState<Collection | null>(null);
 
-  // Route-based navigation for sub-pages
-  const openYourLikes = () => router.push("/your-likes");
-  const openWatchlist = () => router.push("/your-likes?filter=watchlist");
+  // Route-based navigation for sub-pages. Stable identities so the memoized
+  // top bar doesn't re-render with every dashboard state change.
+  const openYourLikes = useCallback(() => router.push("/your-likes"), [router]);
+  const openWatchlist = useCallback(() => router.push("/your-likes?filter=watchlist"), [router]);
+  const openSearch = useCallback(() => router.push("/search"), [router]);
   const { openPreferences, openTutorial } = useSession();
-  const openPrefs = () => openPreferences();
+  const openPrefs = useCallback(() => openPreferences(), [openPreferences]);
 
+  // "/" jumps to search from anywhere on the dashboard (desktop convention
+  // shared by GitHub, YouTube, Letterboxd); ignored while typing.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      e.preventDefault();
+      openSearch();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openSearch]);
 
 
   useEffect(() => {
@@ -112,9 +126,10 @@ export default function RecommendationsView({
 
 
 
+  const taste = useMemo(() => deriveTaste(history), [history]);
   const { shelves, heroMovies } = useMemo(
-    () => buildShelves(stacks, preferences, trendingHero, seenMovieIds),
-    [stacks, preferences, trendingHero, seenMovieIds]
+    () => buildShelves(stacks, preferences, trendingHero, seenMovieIds, anchorRails, taste),
+    [stacks, preferences, trendingHero, seenMovieIds, anchorRails, taste]
   );
 
   // Eagerly prefetch horizontal backdrops for the Hero Carousel
@@ -138,8 +153,8 @@ export default function RecommendationsView({
     });
   }, [setActiveCollection]);
 
-  // Shelf cards expose only like/watchlist; the wider RecommendationAction
-  // union on handleAction makes it directly assignable here.
+  // Shelf/hero quick actions are a subset of RecommendationAction. Visual
+  // feedback (the emoji burst) is fired at the button itself.
   const handleQuickAction = useCallback(
     (movie: Recommendation, action: QuickAction) => {
       void handleAction(movie, action);
@@ -189,18 +204,64 @@ export default function RecommendationsView({
     [flushRailEvents]
   );
 
+  // Stable across renders so memo(ShelfRow) actually skips untouched rails.
+  const handleShelfOpenMovie = useCallback(
+    (m: Recommendation, shelf: Shelf) => {
+      trackRailEvent(shelf, m, "open");
+      openMovieDetail(m);
+    },
+    [trackRailEvent, openMovieDetail]
+  );
+  const handleShelfQuickAction = useCallback(
+    (m: Recommendation, a: QuickAction, shelf: Shelf) => {
+      trackRailEvent(shelf, m, a);
+      handleQuickAction(m, a);
+    },
+    [trackRailEvent, handleQuickAction]
+  );
+  const handleHeroAction = useCallback(
+    (m: Recommendation, a: QuickAction) => handleQuickAction(m, a),
+    [handleQuickAction]
+  );
+  const handleHeroWatchlist = useCallback(
+    (m: Recommendation) => handleQuickAction(m, "watchlist"),
+    [handleQuickAction]
+  );
+  const handleHeroLike = useCallback(
+    (m: Recommendation) => handleQuickAction(m, "like"),
+    [handleQuickAction]
+  );
+
+  // Hero ambient underglow — colours are written straight to the layer so a
+  // slide change never re-renders the dashboard.
+  const ambientRef = useRef<HTMLDivElement>(null);
+  const applyPalette = useCallback((p: HeroPalette | null) => {
+    const el = ambientRef.current;
+    if (!el) return;
+    if (!p) {
+      el.classList.remove("is-on");
+      return;
+    }
+    // Kept faint on purpose: a tint the eye registers, not a colour wash.
+    el.style.setProperty("--hero-tint-1", `rgb(${p.primary.join(" ")} / 0.15)`);
+    el.style.setProperty("--hero-tint-2", `rgb(${p.secondary.join(" ")} / 0.09)`);
+    el.classList.add("is-on");
+  }, []);
+
   const showSkeleton = loading && movies.length === 0;
   const showEmpty = !loading && movies.length === 0;
-  const scrolled = scrollProgress > 0.002;
 
-  const accountMenu = (
-    <MobileMenu
-      onLogout={onLogout}
-      onReset={onBackToOnboarding}
-      onPreferences={openPrefs}
-      onYourLikes={openYourLikes}
-      onWatchlist={openWatchlist}
-    />
+  const accountMenu = useMemo(
+    () => (
+      <MobileMenu
+        onLogout={onLogout}
+        onReset={onBackToOnboarding}
+        onPreferences={openPrefs}
+        onYourLikes={openYourLikes}
+        onWatchlist={openWatchlist}
+      />
+    ),
+    [onLogout, onBackToOnboarding, openPrefs, openYourLikes, openWatchlist]
   );
 
   return (
@@ -213,47 +274,14 @@ export default function RecommendationsView({
         fontFamily: "var(--font-sans)",
       }}
     >
-      <header
-        className={`dash-topbar${scrolled ? " is-scrolled" : ""}`}
-        style={{
-          transform: headerHidden ? "translateY(-110%)" : "translateY(0)",
-        }}
-      >
-        <div
-          className="dash-topbar-progress"
-          style={{ transform: `scaleX(${scrollProgress})` }}
-          aria-hidden
-        />
-        <div className="dash-topbar-inner">
-          <h1
-            className="heading-display dash-brand"
-            onClick={() => router.push("/dashboard")}
-          >
-            <IconCineMatch size={22} />
-            <span className="dash-brand-text">CineMatch</span>
-          </h1>
+      <a href="#dash-main" className="skip-link">Skip to recommendations</a>
 
-          <span className="desktop-only dash-topbar-nav">
-            <DesktopNavTabs onPreferences={openPrefs} onWatchlist={openWatchlist} />
-          </span>
-
-          <div className="dash-topbar-right">
-            <button
-              type="button"
-              data-tour="nav-search"
-              className="dash-search desktop-only"
-              onClick={() => router.push("/search")}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              <span className="dash-search-text">Search movies…</span>
-            </button>
-            {accountMenu}
-          </div>
-        </div>
-      </header>
+      <DashTopbar
+        onPreferences={openPrefs}
+        onWatchlist={openWatchlist}
+        onSearch={openSearch}
+        accountMenu={accountMenu}
+      />
 
       {showSkeleton ? (
         /* ── Loading skeleton — mirrors the real layout so the swap-in
@@ -268,7 +296,7 @@ export default function RecommendationsView({
                   <div className="skeleton-shimmer" style={{ height: 22, width: i === 0 ? 210 : i === 1 ? 180 : 160, borderRadius: 999 }} />
                 </div>
               </div>
-              <div className="hide-scrollbar" style={{ display: "flex", gap: "var(--s-card-gap)", overflow: "hidden", padding: "6px var(--rail-x) 16px" }}>
+              <div className="hide-scrollbar" style={{ display: "flex", gap: "var(--rail-gap)", overflow: "hidden", padding: "6px var(--rail-x) 16px" }}>
                 {Array.from({ length: 9 }).map((_, j) => (
                   <div key={j} className="dash-skel-card" style={{ width: "var(--poster-w)" }}>
                     <div className="skeleton-shimmer skeleton-grain" style={{ aspectRatio: "2 / 3", borderRadius: "var(--radius-poster)" }} />
@@ -284,18 +312,23 @@ export default function RecommendationsView({
         </div>
       ) : (
         <>
+          <h1 className="sr-only">Your recommendations</h1>
+          {!showEmpty && <div ref={ambientRef} className="hero-ambient" aria-hidden />}
           {!showEmpty && (
             <HeroCarousel
               movies={heroMovies}
               seenIds={seenMovieIds}
               onOpenDetail={openMovieDetail}
-              onWatchlist={(m) => handleAction(m, "watchlist")}
-              onLike={(m) => handleAction(m, "like")}
-              onAction={(m, action) => handleAction(m, action)}
+              onWatchlist={handleHeroWatchlist}
+              onLike={handleHeroLike}
+              onAction={handleHeroAction}
+              onPalette={applyPalette}
             />
           )}
 
           <main
+            id="dash-main"
+            tabIndex={-1}
             className="app-container"
             style={{
               width: "100%",
@@ -310,15 +343,9 @@ export default function RecommendationsView({
                 shelf={shelf}
                 index={i}
                 priority={i === 0}
-                onOpenMovie={(m) => {
-                  trackRailEvent(shelf, m, "open");
-                  openMovieDetail(m);
-                }}
+                onOpenMovie={handleShelfOpenMovie}
                 onOpenShelf={openShelfCollection}
-                onQuickAction={(m, a) => {
-                  trackRailEvent(shelf, m, a);
-                  handleQuickAction(m, a);
-                }}
+                onQuickAction={handleShelfQuickAction}
               />
             ))}
 
@@ -352,7 +379,7 @@ export default function RecommendationsView({
             collection={activeCollection}
             onBack={() => setActiveCollection(null)}
             onMovieClick={openMovieDetail}
-            onQuickAction={handleAction}
+            onQuickAction={handleQuickAction}
             onLoadMore={() => loadMoreForCollection(activeCollection)}
             seenIds={seenMovieIds}
           />
@@ -365,16 +392,18 @@ export default function RecommendationsView({
         <AnimatePresence>
           {isUpdating && (
             <motion.div
-              initial={{ opacity: 0, y: 16 }}
+              initial={{ opacity: 0, y: -12 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 16 }}
+              exit={{ opacity: 0, y: -12 }}
               transition={{ duration: 0.22, ease: "easeOut" }}
               role="status"
               aria-live="polite"
               style={{
                 position: "fixed",
                 left: "50%",
-                bottom: "calc(96px + env(safe-area-inset-bottom))",
+                // Top-centre HUD slot: the bottom of the screen belongs to
+                // toasts and the tab bar, so status never stacks on them.
+                top: "calc(68px + env(safe-area-inset-top))",
                 translate: "-50% 0",
                 zIndex: 90,
                 display: "inline-flex",

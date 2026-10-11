@@ -36,7 +36,7 @@ export default function DashboardSkeleton() {
                 <div className="skeleton-shimmer" style={{ height: 22, width: i === 0 ? 210 : 170, borderRadius: 999 }} />
               </div>
             </div>
-            <div className="hide-scrollbar" style={{ display: "flex", gap: "var(--s-card-gap)", overflow: "hidden", padding: "6px var(--rail-x) 16px" }}>
+            <div className="hide-scrollbar" style={{ display: "flex", gap: "var(--rail-gap)", overflow: "hidden", padding: "6px var(--rail-x) 16px" }}>
               {Array.from({ length: 9 }).map((_, j) => (
                 <div key={j} className="dash-skel-card" style={{ width: "var(--poster-w)" }}>
                   <div className="skeleton-shimmer skeleton-grain" style={{ aspectRatio: "2 / 3", borderRadius: "var(--radius-poster)" }} />

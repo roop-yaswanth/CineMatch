@@ -161,3 +161,67 @@ export const PosterInfo = memo(function PosterInfo({ movie, showFullDate = false
 });
 
 PosterInfo.displayName = "PosterInfo";
+/** Release status in words ("In Theatres", "Coming 21 Oct", "Upcoming"), or null. */
+export function statusLabel(movie: MovieLike): string | null {
+  if ("status" in movie && movie.status) {
+    if (movie.status === "In Theatres" || movie.status === "Now Playing") return "In Theatres";
+  }
+  if ("release_date" in movie && movie.release_date) {
+    const d = new Date(movie.release_date);
+    if (!isNaN(d.getTime())) {
+      if (d.getTime() > NOW_MS) {
+        // Within a year, a concrete date is more useful than "Upcoming".
+        return d.getTime() - NOW_MS < 365 * 24 * 3600 * 1000
+          ? `Coming ${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}`
+          : "Upcoming";
+      }
+      if (NOW_MS - d.getTime() < 60 * 24 * 3600 * 1000) return "In Theatres";
+    }
+  }
+  if ("status" in movie && movie.status && /upcoming|production|planned/i.test(movie.status)) return "Upcoming";
+  if (movie.year && Number(movie.year) > CURRENT_YEAR) return "Upcoming";
+  return null;
+}
+
+interface CardCaptionProps {
+  movie: MovieLike;
+  rating?: string | null;
+}
+
+/**
+ * Text under a grid poster, Apple Music/TV style: one line of title, one
+ * quiet line of facts. Status and rating live here as words instead of
+ * badges on the artwork, so the art stays clean.
+ */
+export const CardCaption = memo(function CardCaption({ movie, rating }: CardCaptionProps) {
+  const status = statusLabel(movie);
+  const year = movie.year ? String(movie.year) : "";
+  const lang = movie.original_language ? languageLabel(movie.original_language) : "";
+  // Status replaces the year when present ("In Theatres" implies this year).
+  const when = status ?? year;
+  const parts: Array<{ key: string; text: string; className?: string }> = [];
+  if (when) parts.push({ key: "when", text: when });
+  // Language is dropped on 3-column phone grids (class hidden in CSS) so
+  // the line doesn't truncate; it's still in the detail view.
+  if (lang) parts.push({ key: "lang", text: lang, className: "card-caption-lang" });
+  return (
+    <div className="card-caption">
+      <p className="card-caption-title" title={movie.title}>{movie.title}</p>
+      <p className="card-caption-sub">
+        {rating && (
+          <span className="card-caption-rating">
+            <span aria-hidden="true">★</span> {rating}
+          </span>
+        )}
+        {parts.map((p, i) => (
+          <span key={p.key} className={p.className}>
+            {(i > 0 || rating) && <span aria-hidden="true"> · </span>}
+            {p.text}
+          </span>
+        ))}
+      </p>
+    </div>
+  );
+});
+
+CardCaption.displayName = "CardCaption";

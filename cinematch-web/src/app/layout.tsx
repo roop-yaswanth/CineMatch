@@ -145,14 +145,31 @@ export default function RootLayout({
         </SessionProvider>
         <Analytics />
         <SpeedInsights />
-        {/* PWA Service Worker Registration */}
+        {/* PWA Service Worker — production only. sw.js serves /_next/static
+            cache-first, which is right for hashed production assets but in
+            `next dev` the chunk URLs never change, so a registered worker
+            pins stale CSS/JS indefinitely. In development, remove any worker
+            and its caches left over from earlier sessions. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `
+            __html:
+              process.env.NODE_ENV === "production"
+                ? `
               if ('serviceWorker' in navigator) {
                 window.addEventListener('load', function() {
                   navigator.serviceWorker.register('/sw.js', { scope: '/' })
                     .catch(function(err) { console.warn('SW registration failed:', err); });
+                });
+              }
+            `
+                : `
+              if ('serviceWorker' in navigator) {
+                navigator.serviceWorker.getRegistrations().then(function(regs) {
+                  if (!regs.length) return;
+                  Promise.all(regs.map(function(r) { return r.unregister(); }))
+                    .then(function() { return window.caches ? caches.keys() : []; })
+                    .then(function(keys) { return Promise.all(keys.map(function(k) { return caches.delete(k); })); })
+                    .then(function() { location.reload(); });
                 });
               }
             `,

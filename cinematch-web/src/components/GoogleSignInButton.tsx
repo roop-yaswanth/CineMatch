@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback } from "react";
+import Link from "next/link";
 import { apiGoogleLogin, type UserSession } from "@/lib/api";
+import { useAgeScreen } from "@/lib/privacy";
+import AgeScreen from "@/components/AgeScreen";
 
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? "";
 
@@ -40,6 +43,10 @@ export default function GoogleSignInButton({
   shape = "pill",
   width = 320,
 }: Props) {
+  // 18+ gate: Google's button (and One Tap) only load once this device has
+  // passed the age screen, so no sign-in can start before it.
+  const ageScreen = useAgeScreen();
+  const ageOk = ageScreen === "adult";
   const [loading, setLoading] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
@@ -72,7 +79,7 @@ export default function GoogleSignInButton({
         } catch {
         }
 
-        const session = await apiGoogleLogin(credential);
+        const session = await apiGoogleLogin(credential, true);
         onLogin(session);
       } catch (err) {
         setLoading(false);
@@ -102,6 +109,7 @@ export default function GoogleSignInButton({
   const initializedRef = useRef(false);
 
   useEffect(() => {
+    if (!ageOk) return;
     if (!GOOGLE_CLIENT_ID) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setError("Google sign-in isn't configured (missing NEXT_PUBLIC_GOOGLE_CLIENT_ID).");
@@ -169,7 +177,9 @@ export default function GoogleSignInButton({
     script.onload = init;
     script.onerror = () => setError("Couldn't load Google sign-in. Check your connection.");
     document.head.appendChild(script);
-  }, [oneTap, theme, shape, width]);
+  }, [ageOk, oneTap, theme, shape, width]);
+
+  if (!ageOk) return <AgeScreen blocked={ageScreen === "minor"} />;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "12px", width: "100%" }}>
@@ -277,6 +287,11 @@ export default function GoogleSignInButton({
           Signing you in…
         </span>
       )}
+
+      <p className="signin-legal">
+        By continuing, you agree to our <Link href="/terms">Terms</Link> and
+        acknowledge our <Link href="/privacy">Privacy Policy</Link>.
+      </p>
 
       {error && (
         <p

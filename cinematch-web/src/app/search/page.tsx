@@ -294,6 +294,7 @@ function SearchPage() {
           <SkeletonGrid count={12} />
         ) : totalCount === 0 ? (
           <EmptyState
+            tone="search"
             title={`No results for "${debounced}"`}
             description="Try a different spelling or shorten the query."
           />
@@ -507,6 +508,7 @@ function RecentSearchesPanel({
   if (recents.length === 0) {
     return (
       <EmptyState
+        tone="search"
         title="Find a movie, show, or person"
         description="Search the CineMatch library plus everything on TMDB."
       />

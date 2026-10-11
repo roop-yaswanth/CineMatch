@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { clientIp, createRateLimiter } from "@/lib/rate-limit";
+import { isBlockedCountry } from "@/lib/geo";
 
 const HF_API_URL = process.env.HF_API_URL ?? "http://localhost:8000";
 const HF_TOKEN = process.env.HF_TOKEN ?? "";
@@ -33,6 +34,10 @@ async function proxy(
   params: Promise<{ path: string[] }>
 ): Promise<NextResponse> {
   const { path: segments } = await params;
+
+  if (isBlockedCountry(req.headers.get("x-vercel-ip-country"))) {
+    return NextResponse.json({ error: "Not available in your region" }, { status: 451 });
+  }
 
   // Reject any segment that doesn't match the strict allow-list. Also reject
   // exact dot/dot-dot segments even though the regex would otherwise let "."
@@ -161,7 +166,8 @@ async function proxy(
     }
   }
 
-  if (upstream.status === 401 || (upstream.status === 200 && segments[0] === "logout")) {
+  const accountDeleted = upstream.status === 200 && req.method === "DELETE" && path === "account";
+  if (upstream.status === 401 || accountDeleted || (upstream.status === 200 && segments[0] === "logout")) {
     response.cookies.delete("auth_token");
     response.cookies.delete("cm_auth");
   }

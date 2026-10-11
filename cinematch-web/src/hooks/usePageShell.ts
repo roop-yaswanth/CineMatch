@@ -1,28 +1,55 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
-export function useScrollProgress() {
-  const [progress, setProgress] = useState(0);
-  const ticking = useRef(false);
-  const lastY = useRef(0);
+import { useEffect, useRef, useState, useCallback, type RefObject } from "react";
 
+/**
+ * Drives a scroll-depth bar by writing `transform` straight to the element.
+ * This used to be React state, which re-rendered the whole dashboard (every
+ * shelf, every card) on each animation frame while scrolling.
+ */
+export function useScrollProgressBar(barRef: RefObject<HTMLElement | null>) {
   useEffect(() => {
-    const onScroll = () => {
-      if (ticking.current) return;
-      ticking.current = true;
-      requestAnimationFrame(() => {
-        const y = window.scrollY;
-        const max = document.documentElement.scrollHeight - window.innerHeight;
-        setProgress(max > 40 ? Math.min(y / max, 1) : 0);
-        lastY.current = y;
-        ticking.current = false;
-      });
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const el = barRef.current;
+      if (!el) return;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const p = max > 40 ? Math.min(window.scrollY / max, 1) : 0;
+      el.style.transform = `scaleX(${p})`;
     };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    update();
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [barRef]);
+}
 
-  return progress;
+/** True once the page is scrolled past `offset` px. Re-renders only on crossing. */
+export function useScrolledPast(offset = 2) {
+  const [past, setPast] = useState(false);
+  useEffect(() => {
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      setPast(window.scrollY > offset);
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [offset]);
+  return past;
 }
 
 export function useHideOnScroll(threshold = 60) {

@@ -242,8 +242,15 @@ export interface Recommendation {
   overview?: string;
   genres?: string[];
   vote_average?: number;
+  /** Fused model score, min-max normalised within its bucket. Rank-only:
+   *  never a probability, never comparable across buckets. */
   score?: number;
+  /** Semantic (BGE-M3 vs. liked titles) and collaborative (XSimGCL) signals, [0,1] per bucket. */
+  semantic_score?: number | null;
+  cf_score?: number | null;
   reason?: string;
+  /** Client-only billboard label ("Top pick for you", "Trending now"). */
+  kicker?: string;
   original_language?: string;
   director?: string;
   imdb_rating?: number;
@@ -319,11 +326,23 @@ export { recommendationId, preferencesFromProfile } from "@/domain/types/movie";
 /** Exchange a Google Identity Services ID token for a CineMatch session. The
  *  returned session carries an `auth_token` used to silently re-establish the
  *  session on later visits (see apiAuthRefresh). */
-export async function apiGoogleLogin(credential: string): Promise<UserSession> {
+export async function apiGoogleLogin(credential: string, ageConfirmed = false): Promise<UserSession> {
   return request<UserSession>("/api/auth/google", {
     method: "POST",
-    body: JSON.stringify({ credential }),
+    body: JSON.stringify({ credential, age_confirmed: ageConfirmed }),
   });
+}
+
+/** Everything stored about the signed-in person, as a JSON download. */
+export async function apiExportAccount(): Promise<Blob> {
+  const res = await fetch(`${API_BASE}/api/account/export`, { credentials: "same-origin", cache: "no-store" });
+  if (!res.ok) throw new Error(`API ${res.status}`);
+  return res.blob();
+}
+
+/** Permanently erase the signed-in account and all data keyed to it. */
+export async function apiDeleteAccount(): Promise<{ status: string }> {
+  return request<{ status: string }>("/api/account", { method: "DELETE", retries: 0, timeout: 30000 });
 }
 
 /** Re-establish a session from a previously issued signed auth token. Throws on
@@ -627,6 +646,10 @@ export async function apiRecommendationAction(
       action,
       dwell_ms: dwellMs,
     }),
+    // This endpoint reruns the full recommendation pipeline server-side; the
+    // 6s default timed out on every auto-rebuild. Same budget as /multi —
+    // must outlive the proxy timeout.
+    timeout: 30000,
   });
 }
 
@@ -1151,55 +1174,127 @@ export function posterUrl(path: string | null | undefined, size = "w500"): strin
   return `https://image.tmdb.org/t/p/${size}${path}`;
 }
 
-/* ─── TMDB Poster Fallback ──────────────────────── */
+/* ─── TMDB artwork metadata (poster / backdrop / logo) ─────────────────
+ * One cache for every `/api/tmdb?id=` lookup. Posters, backdrops and hero
+ * logos all come from the same response, but used to be fetched through
+ * three independent caches — a non-English card with no backdrop fired two
+ * identical requests, and the hero fired a third. A dashboard renders ~450
+ * cards, so the duplication alone doubled edge-function invocations.
+ *
+ * Lookups also go through a small concurrency gate: firing hundreds of
+ * requests at once saturates the browser's per-origin connection pool and
+ * starves the requests the user is actually waiting on (the recommendations
+ * call, the hero image).
+ * ─────────────────────────────────────────────────────────────────────── */
 
-// LRU-capped poster cache. A long browse session (Explore + Discover paging)
-// can easily touch 500+ ids; without a cap this grows unbounded for the page
-// lifetime. Map preserves insertion order, which we use as recency.
-const POSTER_CACHE_MAX = 500;
-const posterCache = new Map<number, string | null>();
-const pendingFetches = new Map<number, Promise<string | null>>();
+export interface TmdbArtMeta {
+  poster_path: string | null;
+  backdrop_path: string | null;
+  logo_path: string | null;
+}
 
-function rememberPoster(tmdbId: number, path: string | null): void {
-  posterCache.set(tmdbId, path);
-  if (posterCache.size > POSTER_CACHE_MAX) {
-    const oldest = posterCache.keys().next().value;
-    if (oldest !== undefined) posterCache.delete(oldest);
+const EMPTY_ART: TmdbArtMeta = { poster_path: null, backdrop_path: null, logo_path: null };
+
+// LRU-capped. A long browse session (Explore + Discover paging) can easily
+// touch 500+ ids; Map insertion order doubles as recency.
+const ART_CACHE_MAX = 800;
+const artCache = new Map<number, TmdbArtMeta>();
+const artInflight = new Map<number, Promise<TmdbArtMeta | null>>();
+
+const ART_MAX_CONCURRENT = 6;
+let artActive = 0;
+const artQueue: Array<() => void> = [];
+
+function runArtSlot<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const start = () => {
+      artActive++;
+      task()
+        .then(resolve, reject)
+        .finally(() => {
+          artActive--;
+          artQueue.shift()?.();
+        });
+    };
+    if (artActive < ART_MAX_CONCURRENT) start();
+    else artQueue.push(start);
+  });
+}
+
+function rememberArt(tmdbId: number, meta: TmdbArtMeta): void {
+  artCache.delete(tmdbId);
+  artCache.set(tmdbId, meta);
+  if (artCache.size > ART_CACHE_MAX) {
+    const oldest = artCache.keys().next().value;
+    if (oldest !== undefined) artCache.delete(oldest);
   }
 }
 
-export async function fetchTmdbPoster(tmdbId: number): Promise<string | null> {
-  if (posterCache.has(tmdbId)) {
-    const v = posterCache.get(tmdbId) ?? null;
-    // Touch for recency.
-    posterCache.delete(tmdbId);
-    posterCache.set(tmdbId, v);
-    return v;
+/** Synchronous cache peek — lets hooks render resolved art on first paint. */
+export function peekTmdbArt(tmdbId: number): TmdbArtMeta | undefined {
+  return artCache.get(tmdbId);
+}
+
+/** Resolves to null only on a transient failure (not cached, retried later). */
+export function fetchTmdbArt(tmdbId: number): Promise<TmdbArtMeta | null> {
+  const hit = artCache.get(tmdbId);
+  if (hit) {
+    rememberArt(tmdbId, hit); // touch for recency
+    return Promise.resolve(hit);
   }
-  const inflight = pendingFetches.get(tmdbId);
+  const inflight = artInflight.get(tmdbId);
   if (inflight) return inflight;
 
-  const promise = (async () => {
+  const promise = runArtSlot(async (): Promise<TmdbArtMeta | null> => {
     try {
       const res = await fetchSameOrigin(`/api/tmdb?id=${tmdbId}`);
       if (!res.ok) {
-        rememberPoster(tmdbId, null);
-        return null;
+        // A definitive miss (4xx/5xx with a body) — cache it so a grid of
+        // artless titles doesn't re-request on every remount.
+        rememberArt(tmdbId, EMPTY_ART);
+        return EMPTY_ART;
       }
       const data = await res.json();
-      const path = data.poster_path || null;
-      rememberPoster(tmdbId, path);
-      return path;
+      const meta: TmdbArtMeta = {
+        poster_path: data?.poster_path || null,
+        backdrop_path: data?.backdrop_path || null,
+        logo_path: data?.logo_path || null,
+      };
+      rememberArt(tmdbId, meta);
+      return meta;
     } catch {
-      rememberPoster(tmdbId, null);
+      // Timeout / offline: don't poison the cache, let the next mount retry.
       return null;
-    } finally {
-      pendingFetches.delete(tmdbId);
     }
-  })();
+  }).finally(() => artInflight.delete(tmdbId));
 
-  pendingFetches.set(tmdbId, promise);
+  artInflight.set(tmdbId, promise);
   return promise;
+}
+
+/* ─── Trailer key (YouTube) for billboard previews ───────────────────── */
+const trailerKeyCache = new Map<number, string | null>();
+const trailerKeyInflight = new Map<number, Promise<string | null>>();
+
+export function fetchTrailerKey(tmdbId: number): Promise<string | null> {
+  if (trailerKeyCache.has(tmdbId)) return Promise.resolve(trailerKeyCache.get(tmdbId) ?? null);
+  const inflight = trailerKeyInflight.get(tmdbId);
+  if (inflight) return inflight;
+  const p = fetchSameOrigin(`/api/tmdb-trailer?id=${tmdbId}`, undefined, 6_000)
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data: { key?: string | null } | null) => {
+      const key = data?.key ?? null;
+      trailerKeyCache.set(tmdbId, key);
+      return key;
+    })
+    .catch(() => null) // transient: not cached, a later hover retries
+    .finally(() => trailerKeyInflight.delete(tmdbId));
+  trailerKeyInflight.set(tmdbId, p);
+  return p;
+}
+
+export async function fetchTmdbPoster(tmdbId: number): Promise<string | null> {
+  return (await fetchTmdbArt(tmdbId))?.poster_path ?? null;
 }
 
 /* ─── Poster Prefetch ──────────────────────────── */
@@ -1211,4 +1306,22 @@ export async function prefetchPosters(
   await Promise.allSettled(
     missing.map((m) => fetchTmdbPoster(m.tmdb_id ?? m.id))
   );
+}
+
+/**
+ * Prefetch, but never make the caller wait longer than `budgetMs`. Used on
+ * the first dashboard paint: most posters land inside the budget, and any
+ * stragglers resolve in-place via usePoster instead of holding the whole
+ * page on a skeleton (each lookup has a 10s timeout).
+ */
+export async function prefetchPostersWithin(
+  movies: Array<{ poster_path?: string; id: number; tmdb_id?: number }>,
+  budgetMs: number
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    prefetchPosters(movies),
+    new Promise<void>((resolve) => { timer = setTimeout(resolve, budgetMs); }),
+  ]);
+  if (timer) clearTimeout(timer);
 }

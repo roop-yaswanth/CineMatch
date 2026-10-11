@@ -136,6 +136,7 @@ export default function PersonPage() {
           <PersonSkeleton />
         ) : !data ? (
           <EmptyState
+            tone="warning"
             title="Person not found"
             description="We couldn't load this person's profile. They may have been removed from TMDB."
             cta={{ kind: "link", href: "/dashboard", label: "Back to home" }}

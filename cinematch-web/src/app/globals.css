@@ -92,11 +92,15 @@
   --s-header-x: 20px;
   /* sticky header horizontal padding */
   --s-section-gap: 36px;
-  /* gap between rails on dashboard / explore */
+  /* gap between rails on dashboard / explore (also Layout's default gap) */
   --s-card-gap: 16px;
-  /* gap inside a row of cards */
+  /* gap between cards inside a home rail — tighter on phones */
+  --rail-gap: 10px;
   --s-bottom-clearance: calc(120px + env(safe-area-inset-bottom));
-  --poster-w: min(38vw, 150px);
+  /* Phone rail poster ≈ the 3-column grid poster (~106 vs 114px at 393px
+     wide), so a poster is one size app-wide; 3 full cards + ~30px of the
+     4th shows on 375–430px phones, the cue that the row scrolls. */
+  --poster-w: min(27vw, 128px);
 
   /* ─── Radius Scale─── */
   --radius-xs: 6px;
@@ -480,6 +484,9 @@ html {
   background: var(--color-bg);
   /* Prevent browser pull-to-refresh without breaking vertical page scrolling */
   overscroll-behavior-y: none;
+  /* No double-tap zoom (pinch-zoom still works). An accidental double-tap
+     zoom shifted the fixed bottom nav partly off-screen while scrolling. */
+  touch-action: manipulation;
 }
 
 body {
@@ -1111,16 +1118,20 @@ textarea,
   border-color: rgba(110, 168, 254, 0.55) !important;
 }
 
-/* All bare button-as-card elements should drop the ugly default outline and
-   use our focus ring instead. Applied broadly because every list of cards
-   in the app uses buttons or links as the wrapper. */
+/* Keyboard focus must be unmistakable on a near-black UI (WCAG 2.4.7). The
+   old rule removed the outline and left only a 20%-white glow, which was
+   effectively invisible. A crisp 2px ring follows each control's radius. */
 button:focus-visible,
 a:focus-visible {
-  outline: none;
+  outline: 2px solid rgba(255, 255, 255, 0.9);
+  outline-offset: 2px;
+  box-shadow: none;
 }
 
+/* Card-style buttons draw their own ring on the artwork instead. */
 button.poster-card-btn:focus-visible,
 a.poster-card-btn:focus-visible {
+  outline: none;
   box-shadow: var(--focus-ring);
   border-radius: var(--radius-md);
 }
@@ -1603,6 +1614,7 @@ input[type="number"]::-webkit-inner-spin-button {
   :root {
     --poster-w: min(18vw, 160px);
     --s-card-gap: 18px;
+    --rail-gap: var(--s-card-gap);
     --s-section-gap: 40px;
   }
 
@@ -2006,6 +2018,45 @@ a[role="button"]:active,
   gap: 8px;
 }
 
+/* Keyboard shortcut hint inside the search trigger. Hidden by default and
+   only shown where the full-width search bar exists (>1200px), so it can
+   never be squeezed into the compact 38px icon button. */
+.dash-search-kbd {
+  display: none;
+  margin-left: auto;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  font: 600 11px/1.5 var(--font-sans);
+  color: rgba(255, 255, 255, 0.55);
+  text-align: center;
+}
+
+/* Skip link: invisible until focused, then a clear pill at top-left. */
+.skip-link {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 1300;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: #fff;
+  color: #000;
+  font-size: 13px;
+  font-weight: 700;
+  transform: translateY(-160%);
+  transition: transform 160ms ease;
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid var(--color-accent-strong);
+  outline-offset: 2px;
+}
+
 .dash-search {
   display: flex;
   align-items: center;
@@ -2025,6 +2076,17 @@ a[role="button"]:active,
 .dash-search:hover {
   border-color: rgba(255, 255, 255, 0.24);
   background: rgba(255, 255, 255, 0.09);
+}
+
+/* Never let flexbox squash the magnifier in the compact button. */
+.dash-search > svg {
+  flex-shrink: 0;
+}
+
+@media (min-width: 1201px) {
+  .dash-search-kbd {
+    display: inline-block;
+  }
 }
 
 .dash-icon-btn {
@@ -2264,6 +2326,15 @@ a[role="button"]:active,
   border-color: rgba(255, 255, 255, 0.2);
 }
 
+/* Selects match :focus-visible even on mouse click, which left a bright
+   double ring that read as "this filter is applied". Keep focus clear but
+   quiet; the data-active state below is what signals an applied filter. */
+.filter-select:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
 .filter-select[data-active="true"] {
   background-color: rgba(255, 255, 255, 0.16);
   border-color: rgba(255, 255, 255, 0.35);
@@ -2284,19 +2355,36 @@ a[role="button"]:active,
 }
 
 /* ── Explore Grid (Responsive 2-column on mobile, auto-fill on desktop) ── */
+/* Row gap > art-to-text gap, so each card reads as one unit (Apple
+   Music/TV grid rhythm). */
 .explore-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 24px 18px;
+  gap: 32px 20px;
+}
+
+/* Cards must be allowed to shrink below their (nowrap) caption width,
+   or one long title widens its whole column and posters become unequal. */
+.explore-grid > *,
+.likes-grid > * {
+  min-width: 0;
 }
 
 @media (max-width: 640px) {
   .explore-content-container {
-    padding: 16px 12px var(--s-bottom-clearance) !important;
+    padding: 16px 16px var(--s-bottom-clearance) !important;
   }
+  /* Three equal poster columns on phones (Netflix / Prime / Letterboxd
+     density); minmax(0, 1fr) keeps them strictly equal. */
   .explore-grid {
-    grid-template-columns: repeat(2, 1fr) !important;
-    gap: 14px 10px !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 22px 10px !important;
+  }
+}
+
+@media (max-width: 339px) {
+  .explore-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 }
 
@@ -2329,6 +2417,15 @@ a[role="button"]:active,
 .shelf-section {
   position: relative;
   margin-top: clamp(28px, 4vw, 44px);
+}
+
+/* Rails below the first two start off-screen: let the browser skip their
+   layout/paint until they approach the viewport. The block-size estimate is
+   header + poster (2:3) + caption; `auto` remembers the real size after the
+   first render so scrolling back up never jumps. */
+.shelf-section:nth-of-type(n + 3) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto calc(var(--poster-w) * 1.5 + 140px);
 }
 
 .shelf-header {
@@ -2400,7 +2497,7 @@ a[role="button"]:active,
 
 .shelf-track {
   display: flex;
-  gap: var(--s-card-gap);
+  gap: var(--rail-gap);
   overflow-x: auto;
   /* scroll-padding keeps snapped cards aligned with the gutter, not the
      raw viewport edge. */
@@ -2433,13 +2530,39 @@ a[role="button"]:active,
 }
 
 .shelf-card {
+  position: relative;
   cursor: pointer;
   outline: none;
 }
 
-.shelf-card:focus-visible {
-  border-radius: var(--radius-poster);
-  box-shadow: 0 0 0 2px var(--color-accent-strong);
+/* Full-card focus/activation target (accessible card pattern). Sits above
+   the artwork and caption, below the badge and quick actions. */
+.card-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.card-hit:focus-visible {
+  /* The ring is drawn on the artwork below instead — see :has() rules. */
+  outline: none;
+  box-shadow: none;
+}
+
+.shelf-card:has(.card-hit:focus-visible) .shelf-poster-box {
+  box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-accent-strong), 0 14px 34px rgba(0, 0, 0, 0.55);
+}
+
+.shelf-card-badge,
+.shelf-rank-num {
+  pointer-events: none;
 }
 
 .shelf-poster-box {
@@ -2454,8 +2577,15 @@ a[role="button"]:active,
   transition: box-shadow 220ms ease;
 }
 
-.shelf-card:hover .shelf-poster-box,
-.shelf-card:focus-visible .shelf-poster-box {
+/* The shimmer is a background-position animation (main-thread repaint).
+   Running it forever behind ~450 already-loaded posters burned CPU and
+   battery for nothing — stop it as soon as the artwork arrives. */
+.shelf-poster-box.is-loaded {
+  animation: none;
+  background: var(--color-surface);
+}
+
+.shelf-card:hover .shelf-poster-box {
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
 }
 
@@ -2480,9 +2610,9 @@ a[role="button"]:active,
   z-index: 2;
   padding: 3px 8px;
   border-radius: 999px;
-  background: rgba(8, 9, 12, 0.78);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+  /* Opaque enough to read on any poster without a per-card backdrop blur —
+     hundreds of blurred layers made rail scrolling janky on mid-range phones. */
+  background: rgba(8, 9, 12, 0.86);
   color: var(--color-rating);
   font-size: 9.5px;
   font-weight: 700;
@@ -2512,6 +2642,7 @@ a[role="button"]:active,
 }
 
 .shelf-card:hover .shelf-card-actions,
+.shelf-card:focus-within .shelf-card-actions,
 .card-hover:hover .shelf-card-actions {
   opacity: 1;
   transform: translateY(0);
@@ -2541,9 +2672,7 @@ a[role="button"]:active,
   height: 34px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(14, 16, 22, 0.88);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  background: rgba(14, 16, 22, 0.9);
   color: #fff;
   font-size: 15px;
   cursor: pointer;
@@ -2606,20 +2735,22 @@ a[role="button"]:active,
   pointer-events: none;
 }
 
+/* Your reaction / watchlist mark on a poster: small and quiet — it's a
+   status, not a call to action. */
 .poster-action-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border-radius: 999px;
-  background: rgba(10, 12, 18, 0.85);
+  background: rgba(10, 12, 18, 0.62);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65);
-  font-size: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  font-size: 16px;
   line-height: 1;
   color: #ffffff;
   pointer-events: none;
@@ -2682,7 +2813,8 @@ a[role="button"]:active,
   pointer-events: auto;
 }
 
-.shelf-reaction-group:hover .shelf-reaction-tray {
+.shelf-reaction-group:hover .shelf-reaction-tray,
+.shelf-reaction-group:focus-within .shelf-reaction-tray {
   opacity: 1;
   pointer-events: auto;
   transform: translateX(-50%) translateY(0) scale(1);
@@ -2787,7 +2919,8 @@ a[role="button"]:active,
   left: 6px;
   bottom: 4px;
   z-index: 4;
-  font-size: clamp(44px, 4.5vw, 62px);
+  /* Scales with the poster: 36px on ~110px phone posters, up to 62px. */
+  font-size: clamp(36px, 4.5vw, 62px);
   font-weight: 800;
   line-height: 0.82;
   letter-spacing: -0.06em;
@@ -2801,16 +2934,88 @@ a[role="button"]:active,
 }
 
 /* Title/meta block under the poster needs clear separation from the art. */
+/* Rail captions use the same rhythm as the grid captions: one line of
+   title, one quiet line of facts, close to the art. */
 .shelf-card-info {
-  margin-top: 14px;
+  margin-top: 8px;
+  padding: 0 2px;
 }
 
 .shelf-card-info .poster-info-title {
-  margin: 0 0 4px;
+  margin: 0 0 2px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  display: block;
+  min-height: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .shelf-card-info .poster-info-meta-text {
   margin: 0;
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+/* Rating moves from a badge on the art into the caption on phones only. */
+.shelf-meta-rating {
+  display: none;
+}
+
+.shelf-meta-rating > span:first-child {
+  color: var(--color-rating);
+}
+
+@media (max-width: 767px) {
+  /* ~106px cards: clean artwork (Apple TV / Music style). The rating
+     reads as "★ 7.3 · 2013" under the poster instead. */
+  .shelf-card-badge {
+    display: none;
+  }
+
+  .shelf-meta-rating {
+    display: inline;
+  }
+
+  .shelf-meta-extra {
+    display: none;
+  }
+
+  /* Hover quick actions don't fit a phone-sized card. Real touch devices
+     never show them anyway; tapping opens the detail sheet, whose
+     full-size buttons rate and save. */
+  .shelf-card-actions {
+    display: none;
+  }
+
+  /* The title + chevron is already the "see all" control; the separate
+     pill only duplicated it. Give the title a full 44px tap height. */
+  .shelf-see-all {
+    display: none;
+  }
+
+  .shelf-title {
+    min-height: 44px;
+    margin-block: -8px;
+  }
+
+  .shelf-title-chevron {
+    opacity: 0.8 !important;
+  }
+}
+
+@media (min-width: 900px) {
+  .shelf-card-info .poster-info-title {
+    font-size: 14px;
+  }
+
+  .shelf-card-info .poster-info-meta-text {
+    font-size: 12.5px;
+  }
 }
 
 /* ── Spotlight cards ──────────────────────────────────────── */
@@ -2834,13 +3039,13 @@ a[role="button"]:active,
 }
 
 .spotlight-card:hover,
-.spotlight-card:focus-visible {
+.spotlight-card:has(.card-hit:focus-visible) {
   transform: translateY(-3px);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.6);
 }
 
-.spotlight-card:focus-visible {
-  box-shadow: 0 0 0 2px var(--color-accent-strong);
+.spotlight-card:has(.card-hit:focus-visible) {
+  box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-accent-strong);
 }
 
 .spotlight-art {
@@ -2976,4 +3181,1025 @@ a[role="button"]:active,
 
 .collection-grid .shelf-card-wrap {
   width: 100%;
+}
+/* ═══════════════════════════════════════════════════════════
+   Billboard: kicker, "why", trailer glimpses
+   ═══════════════════════════════════════════════════════════ */
+
+.hero-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-accent-warm);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8);
+}
+
+.hero-kicker::before {
+  content: "";
+  width: 18px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.hero-kicker.is-trending {
+  color: #ff6b5a;
+}
+
+.hero-why {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.95);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.85);
+  max-width: 540px;
+}
+
+/* While the trailer plays, the copy steps back so the footage leads — the
+   title, kicker and actions stay; supporting text fades. */
+.hero-copy .hero-why,
+.hero-copy .hero-overview {
+  transition: opacity 500ms ease, max-height 500ms ease, margin 500ms ease;
+  max-height: 4.8em;
+}
+
+/* `.desktop-only` forces inline-flex, which defeats the 3-line clamp. */
+@media (min-width: 900px) {
+  .hero-copy .hero-overview.desktop-only {
+    display: -webkit-box !important;
+  }
+}
+
+.hero-copy.is-quiet .hero-why,
+.hero-copy.is-quiet .hero-overview {
+  opacity: 0;
+  max-height: 0;
+  margin-top: 0;
+  overflow: hidden;
+}
+
+/* Cover-fit 16:9 video inside the billboard. container-type lets the iframe
+   size itself from the layer (cqw/cqh) rather than the viewport. */
+.hero-trailer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: size;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 900ms ease;
+}
+
+.hero-trailer.is-playing {
+  opacity: 1;
+}
+
+.hero-trailer iframe {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100cqw, 177.78cqh);
+  height: max(100cqh, 56.25cqw);
+  /* Over-scale slightly to crop YouTube's title bar and corner branding. */
+  transform: translate(-50%, -50%) scale(1.18);
+  border: 0;
+}
+
+.hero-mute-btn {
+  position: absolute;
+  right: var(--rail-x);
+  bottom: clamp(44px, 6.5vh, 60px);
+  z-index: 12;
+  width: 42px;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  background: rgba(10, 11, 16, 0.45);
+  color: #fff;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.hero-mute-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: #fff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-trailer {
+    display: none;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Floating capsule navigation (dashboard)
+   One blur layer only — stacked backdrop-filters are expensive over a
+   playing trailer and scrolling rails. Depth comes from a tint gradient,
+   a 1px specular top rim and a soft drop shadow instead.
+   ═══════════════════════════════════════════════════════════ */
+
+/* Two classes: MobileMenu injects an inline <style> that redeclares
+   .desktop-center-nav after this sheet, so a single class would lose. */
+.desktop-center-nav.nav-capsule {
+  gap: 2px;
+  padding: 5px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(180deg, rgba(42, 44, 56, 0.55) 0%, rgba(16, 17, 24, 0.72) 100%);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  backdrop-filter: blur(20px) saturate(1.8);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.3),
+    0 10px 30px rgba(0, 0, 0, 0.35),
+    0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+/* Tabs are transparent; the sliding indicator is the only active surface. */
+.nav-capsule .desktop-center-tab {
+  position: relative;
+  isolation: isolate;
+  height: 34px;
+  padding: 6px 15px;
+  border-radius: 999px;
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: rgba(255, 255, 255, 0.66);
+  transition: color 200ms ease;
+}
+
+.nav-capsule .desktop-center-tab:hover,
+.nav-capsule .desktop-center-tab.active {
+  color: #fff;
+}
+
+.nav-capsule .desktop-center-tab > :not(.nav-capsule-indicator) {
+  position: relative;
+  z-index: 1;
+}
+
+.nav-capsule-indicator {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.1) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+/* Detached layout: no full-width bar. Brand, tabs and actions float as
+   separate islands; the header itself is click-through. */
+@media (min-width: 900px) {
+  /* Fixed (not sticky) so it takes no layout space: the hero artwork runs
+     full-bleed to the top edge with the islands floating over it. */
+  .dash-topbar--floating,
+  .dash-topbar--floating.is-scrolled {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    background: transparent;
+    border-bottom-color: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    pointer-events: none;
+  }
+
+  .dash-topbar--floating .dash-topbar-inner {
+    padding-top: 12px;
+    min-height: 64px;
+  }
+
+  .dash-topbar--floating .dash-topbar-inner > * {
+    pointer-events: auto;
+  }
+
+  .dash-topbar--floating .dash-brand,
+  .page-header--floating .dash-brand {
+    padding: 7px 14px 7px 10px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    /* Bare wordmark over bright artwork needs a lift; drop-shadow (not
+       text-shadow) because the text is gradient-clipped. */
+    filter: drop-shadow(0 1px 8px rgba(0, 0, 0, 0.65));
+    transition: background 260ms ease, border-color 260ms ease, box-shadow 260ms ease, filter 260ms ease;
+  }
+
+  /* Over posters the wordmark needs its own glass to stay legible. */
+  .dash-topbar--floating.is-scrolled .dash-brand,
+  .page-header--floating.is-scrolled .dash-brand {
+    filter: none;
+    background: linear-gradient(180deg, rgba(42, 44, 56, 0.55) 0%, rgba(16, 17, 24, 0.72) 100%);
+    -webkit-backdrop-filter: blur(20px) saturate(1.8);
+    backdrop-filter: blur(20px) saturate(1.8);
+    border-color: rgba(255, 255, 255, 0.1);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 10px 30px rgba(0, 0, 0, 0.35);
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Hero ambient underglow — the showing title's palette, cast as an
+   ultra-soft radial light into the canvas behind and below the hero.
+   Colours come from src/lib/heroPalette.ts; @property lets them
+   cross-fade between slides (browsers without it simply swap).
+   ═══════════════════════════════════════════════════════════ */
+
+@property --hero-tint-1 {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: rgb(0 0 0 / 0);
+}
+
+@property --hero-tint-2 {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: rgb(0 0 0 / 0);
+}
+
+.dash-root {
+  position: relative;
+  isolation: isolate;
+}
+
+.hero-ambient {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: clamp(900px, 135vh, 1500px);
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse 80% 38% at 28% 54%, var(--hero-tint-1), transparent 74%),
+    radial-gradient(ellipse 60% 32% at 80% 60%, var(--hero-tint-2), transparent 74%);
+  transition:
+    opacity 900ms ease,
+    --hero-tint-1 1.6s ease,
+    --hero-tint-2 1.6s ease;
+}
+
+.hero-ambient.is-on {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-ambient {
+    transition: none;
+  }
+}
+
+/* Floating header on Explore / Likes: same islands as the dashboard, but
+   sticky in flow (no full-bleed hero underneath). The header's own glass
+   band is removed; the brand, capsule and actions carry their own. */
+@media (min-width: 900px) {
+  .page-header--floating.glass {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-bottom-color: transparent;
+    box-shadow: none;
+    pointer-events: none;
+  }
+
+  .page-header--floating .page-header-top-row {
+    padding-top: 12px !important;
+  }
+
+  .page-header--floating .page-header-top-row > * {
+    pointer-events: auto;
+  }
+}
+
+/* Likes page search: in the header only where it fits beside the nav
+   capsule (measured: capsule + 220px field + account need ≥1354px);
+   otherwise in the row beneath the header. */
+.likes-header-search {
+  display: none !important;
+}
+
+@media (min-width: 900px) {
+  .likes-row-search {
+    max-width: 480px;
+  }
+}
+
+@media (min-width: 1360px) {
+  .likes-header-search {
+    display: flex !important;
+  }
+
+  .likes-row-search {
+    display: none;
+  }
+}
+
+/* Mobile hero actions: one row — [More info] [bookmark] [react]. The
+   trailer glimpse auto-plays on touch devices, so no Preview button. */
+@media (max-width: 899px) {
+  .hero-preview-btn {
+    display: none !important;
+  }
+
+  .hero-watchlist-btn {
+    width: 44px;
+    min-width: 44px;
+    padding: 0 !important;
+    justify-content: center;
+    border-radius: 999px;
+  }
+
+  .hero-watchlist-btn svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .hero-watchlist-btn .hero-btn-label {
+    display: none;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Segmented control (Explore categories) — same glass language as the
+   nav capsule: one blur layer, specular rim, sliding frosted indicator.
+   ═══════════════════════════════════════════════════════════ */
+
+.seg-scroller {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.seg-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.seg-capsule {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(180deg, rgba(42, 44, 56, 0.55) 0%, rgba(16, 17, 24, 0.72) 100%);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  backdrop-filter: blur(20px) saturate(1.8);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.3),
+    0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+.seg-item {
+  position: relative;
+  isolation: isolate;
+  height: 32px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 200ms ease;
+}
+
+.seg-item:hover,
+.seg-item.is-selected {
+  color: #fff;
+}
+
+.seg-item.is-selected {
+  font-weight: 600;
+}
+
+.seg-item:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 1px;
+}
+
+.seg-label {
+  position: relative;
+  z-index: 1;
+}
+
+.seg-indicator {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.1) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+/* ── Compact filter pills (Explore) ─────────────────────────
+   Visible label is 12.5px; the native <select> overlays the pill
+   invisibly at 16px so iOS never zooms the page on focus. */
+.filter-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 12px 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(28, 30, 36, 0.58);
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.filter-pill svg {
+  opacity: 0.6;
+  flex-shrink: 0;
+}
+
+.filter-pill:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.filter-pill[data-active="true"] {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fff;
+  font-weight: 600;
+}
+
+.filter-pill:has(.filter-pill-native:focus-visible) {
+  border-color: rgba(255, 255, 255, 0.3);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+}
+
+.filter-pill-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  border: 0;
+  margin: 0;
+  font-size: 16px;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.filter-pill-native:focus-visible {
+  outline: none;
+}
+
+.filter-pill-native option {
+  background-color: #161820;
+  color: #fff;
+}
+
+/* Scrolling rows: fade only the edge(s) with hidden content
+   (data-fade-* attributes set by useEdgeFade). */
+.edge-fade[data-fade-end]:not([data-fade-start]) {
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
+}
+
+.edge-fade[data-fade-start]:not([data-fade-end]) {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px);
+  mask-image: linear-gradient(90deg, transparent, #000 40px);
+}
+
+.edge-fade[data-fade-start][data-fade-end] {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+}
+
+@media (max-width: 640px) {
+  .seg-item {
+    padding: 0 12px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Title menu (phone view switcher) — "EXPLORE / Trending ⌄"
+   ═══════════════════════════════════════════════════════════ */
+
+.title-menu-trigger {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  max-width: 100%;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.title-menu-trigger:active {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.title-menu-eyebrow {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.title-menu-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.title-menu-chevron {
+  opacity: 0.7;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.title-menu-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+/* Same glass recipe as the nav capsule, slightly denser for legibility
+   over posters. */
+.title-menu-panel {
+  position: fixed;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(180deg, rgba(42, 44, 56, 0.78) 0%, rgba(16, 17, 24, 0.9) 100%);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  backdrop-filter: blur(24px) saturate(1.8);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 20px 50px rgba(0, 0, 0, 0.55),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+  transform-origin: top center;
+}
+
+.title-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 12px 8px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.82);
+  text-align: left;
+  cursor: pointer;
+}
+
+.title-menu-item:hover,
+.title-menu-item:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  outline: none;
+}
+
+.title-menu-item.is-selected {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.08) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+.title-menu-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title-menu-item-label {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.title-menu-item-desc {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── Explore on phones: the title switches views, so the sub-header is
+   just the filters — three equal, thumb-sized pills in one row. ── */
+@media (max-width: 899px) {
+  .explore-seg-row {
+    display: none !important;
+  }
+
+  .explore-filter-row {
+    padding-top: 8px !important;
+    gap: 8px !important;
+    overflow: visible !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+
+  .explore-filter-row .filter-pill,
+  .likes-filters .filter-pill {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 36px;
+    justify-content: center;
+    padding: 0 12px;
+  }
+
+  .likes-filters {
+    overflow: visible !important;
+  }
+
+  .explore-filter-row .filter-pill-label,
+  .likes-filters .filter-pill-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  /* Heading repeats the title menu — visually hidden, kept for screen
+     readers, so posters start right under the filters. */
+  .explore-section-head {
+    position: absolute !important;
+    width: 1px;
+    height: 1px;
+    margin: -1px !important;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
+/* Explore toolbar on desktop: categories left, filters in the right
+   corner of the same row. flex-wrap drops the filters to a second,
+   right-aligned line when the window is too narrow for both. */
+@media (min-width: 900px) {
+  .explore-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 16px;
+    row-gap: 10px;
+    padding: 6px var(--s-header-x) 12px !important;
+  }
+
+  .explore-toolbar > .explore-seg-row,
+  .explore-toolbar > .explore-filter-row {
+    padding: 0 !important;
+  }
+
+  .explore-toolbar > .explore-filter-row {
+    margin-left: auto;
+    overflow: visible !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Grid card caption (Explore, Likes, Watchlist) — Apple Music/TV
+   rhythm: clean art, one line of title, one quiet line of facts,
+   left-aligned to the artwork edge.
+   ═══════════════════════════════════════════════════════════ */
+
+.card-poster-frame {
+  /* Hairline so dark posters keep their edge on the dark canvas. */
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.card-poster-frame.is-loaded {
+  animation: none !important;
+  background: var(--color-surface) !important;
+}
+
+.card-caption {
+  width: 100%;
+  margin-top: 9px;
+  padding: 0 2px;
+  text-align: left;
+}
+
+.card-caption-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-caption-sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-caption-rating {
+  color: var(--color-text-secondary);
+}
+
+.card-caption-rating > span:first-child {
+  color: var(--color-rating);
+}
+
+/* Phone grids are three columns: tighter type, and the language fact
+   drops so the line reads "★ 7.4 · In Theatres" without truncating. */
+@media (max-width: 640px) {
+  .card-caption {
+    margin-top: 7px;
+  }
+
+  .card-caption-title {
+    font-size: 13px;
+  }
+
+  .card-caption-sub {
+    font-size: 11.5px;
+  }
+
+  .card-caption-lang {
+    display: none;
+  }
+}
+
+@media (min-width: 900px) {
+  .card-caption-title {
+    font-size: 14px;
+  }
+
+  .card-caption-sub {
+    font-size: 12.5px;
+  }
+}
+
+/* ── Privacy & legal surfaces ──────────────────────────────── */
+
+/* Neutral pre-sign-in age screen (inside the login card). */
+.age-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 320px;
+}
+
+.age-screen-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--color-text-primary);
+}
+
+.age-screen-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+
+.age-screen-select {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 48px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--color-text-primary);
+  /* 16px keeps iOS from zooming the page on focus. */
+  font-size: 16px;
+  font-family: inherit;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-opacity='0.6' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  cursor: pointer;
+}
+
+.age-screen-select:invalid {
+  color: var(--color-text-muted);
+}
+
+.age-screen-select option {
+  color: #111;
+}
+
+.age-screen-submit {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 999px;
+}
+
+.age-screen-submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.age-screen-note,
+.signin-legal {
+  margin: 0;
+  max-width: 300px;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.signin-legal a,
+.privacy-controls a {
+  color: rgba(255, 255, 255, 0.88);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Preferences → Privacy & data */
+.privacy-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+}
+
+.privacy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.privacy-row-text {
+  min-width: 0;
+}
+
+.privacy-row-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+
+.privacy-row-desc {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-muted);
+}
+
+.privacy-action {
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.privacy-action:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.privacy-action--danger {
+  color: #ff8a80;
+  border-color: rgba(255, 138, 128, 0.35);
+}
+
+.privacy-confirm {
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 138, 128, 0.3);
+  background: rgba(255, 82, 82, 0.08);
+}
+
+.privacy-confirm p {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.privacy-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.privacy-error {
+  margin: 0;
+  font-size: 12.5px;
+  color: #ff8a80;
+}
+
+.privacy-switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 46px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.12);
+  cursor: pointer;
+  transition: background 200ms ease;
+}
+
+.privacy-switch > span {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.privacy-switch.is-on {
+  background: #34c759;
+  border-color: transparent;
+}
+
+.privacy-switch.is-on > span {
+  transform: translateX(18px);
+}
+
+/* One-time hero prompt: may trailers autoplay? */
+.hero-consent {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.78);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+}
+
+.hero-consent-text {
+  margin-right: 2px;
+}
+
+.hero-consent-btn {
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(10, 11, 16, 0.55);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hero-consent-btn.is-primary {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: transparent;
+  color: #0d0e15;
 }

@@ -7,9 +7,12 @@ import MovieCard from "@/components/MovieCard";
 import type { DetailMovie } from "@/components/modals/MovieDetailModal";
 import MobileMenu from "@/components/MobileMenu";
 import PageHeader from "@/components/ui/PageHeader";
+import SegmentedControl from "@/components/ui/SegmentedControl";
+import TitleMenu from "@/components/ui/TitleMenu";
+import FilterPill from "@/components/ui/FilterPill";
+import { useEdgeFade } from "@/lib/useEdgeFade";
 import EmptyState from "@/components/ui/EmptyState";
 import { SkeletonGrid } from "@/components/ui/Skeleton";
-import { IconClose } from "@/components/shared/icons";
 
 const MovieDetailModal = dynamic(() => import("@/components/modals/MovieDetailModal"), { ssr: false });
 import { useSession } from "@/context/SessionContext";
@@ -89,6 +92,12 @@ const TAB_OPTIONS: Array<{ id: TabId; label: string }> = [
   { id: "discover", label: "Discover" },
 ];
 
+// Mobile title menu: each view with its one-line description.
+const VIEW_MENU_OPTIONS: Array<{ id: TabId; label: string; description: string }> = [
+  ...CATEGORIES.map((c) => ({ id: c.id as TabId, label: c.id === "trending_day" ? "Trending" : c.label, description: c.subtitle })),
+  { id: "discover", label: "Discover", description: "Filter the whole catalog by year, genre and more." },
+];
+
 const SORT_OPTIONS: Array<{ value: DiscoverSort; label: string }> = [
   { value: "popularity.desc", label: "Most Popular" },
   { value: "vote_average.desc", label: "Highest Rated" },
@@ -143,35 +152,6 @@ export default function ExplorePage() {
   );
 }
 
-/* ─── Filter pill select ─── */
-function PillSelect({
-  value,
-  onChange,
-  options,
-  active,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  options: Array<{ value: string; label: string }>;
-  active?: boolean;
-}) {
-  const isActive = active ?? (value !== "" && value !== options[0]?.value);
-  return (
-    <select
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className="filter-select"
-      data-active={isActive ? "true" : undefined}
-    >
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
-  );
-}
-
 function ExplorePageInner() {
   const searchParams = useSearchParams();
   const { session, isLoading, logout } = useSession();
@@ -189,6 +169,10 @@ function ExplorePageInner() {
     const url = next === "trending_day" ? "/explore" : `/explore?tab=${encodeURIComponent(next)}`;
     window.history.replaceState(null, "", url);
   };
+
+  // Horizontal rows on phones: fade whichever edge has more to scroll.
+  const segScrollRef = useEdgeFade();
+  const filterScrollRef = useEdgeFade();
 
   // Filter state consolidated into one reducer (SRP: one state unit, one reducer to change)
   const [filters, dispatchFilter] = useReducer(filterReducer, DEFAULT_FILTERS);
@@ -326,13 +310,19 @@ function ExplorePageInner() {
     return <div style={{ minHeight: "100dvh", background: "var(--color-bg)" }} />;
   }
 
-  const hasActiveFilters = Boolean(selectedLanguage || selectedGenre || sortByFilter !== "popularity.desc");
   const isDiscover = tab === "discover";
 
   return (
     <div style={{ minHeight: "100dvh", background: "var(--color-bg)", display: "flex", flexDirection: "column" }}>
       <PageHeader
-        title="Explore"
+        title={
+          <TitleMenu
+            eyebrow="Explore"
+            options={VIEW_MENU_OPTIONS}
+            value={tab}
+            onChange={setTab}
+          />
+        }
         hideBackButton
         showNavTabs
         showSearchButton
@@ -344,53 +334,26 @@ function ExplorePageInner() {
       />
 
       {/* Category Tabs & Filter Bar at top of page body */}
-      <div style={{ width: "100%", background: "var(--color-bg)", borderBottom: "1px solid rgba(255, 255, 255, 0.06)", paddingTop: "6px" }}>
-        {/* Category Tabs — Sleek horizontal scroll strip */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-            padding: "0 var(--s-header-x) 10px",
-            overflowX: "auto",
-            scrollbarWidth: "none",
-          }}
-        >
-          {TAB_OPTIONS.map((t) => {
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTab(t.id)}
-                style={{
-                  padding: "6px 14px",
-                  borderRadius: "999px",
-                  background: active
-                    ? "rgba(255, 255, 255, 0.16)"
-                    : "rgba(255, 255, 255, 0.04)",
-                  border: active
-                    ? "1px solid rgba(255, 255, 255, 0.35)"
-                    : "1px solid var(--hairline)",
-                  color: active ? "#ffffff" : "var(--color-text-secondary)",
-                  fontWeight: active ? 700 : 500,
-                  fontSize: "12.5px",
-                  cursor: "pointer",
-                  whiteSpace: "nowrap",
-                  flexShrink: 0,
-                  boxShadow: active ? "0 1px 0 0 rgba(255, 255, 255, 0.15) inset, 0 2px 8px rgba(0, 0, 0, 0.25)" : "none",
-                  transition: "all var(--dur-base) var(--ease-out)",
-                }}
-              >
-                {t.label}
-              </button>
-            );
-          })}
+      {/* Desktop: one toolbar — category control on the left, filters in the
+          right corner (wrapping below, still right-aligned, when narrow).
+          Phones: the title menu switches views; only the filters remain. */}
+      <div className="explore-toolbar" style={{ width: "100%", background: "var(--color-bg)", borderBottom: "1px solid rgba(255, 255, 255, 0.06)", paddingTop: "6px" }}>
+        {/* Category views — one glass segmented control (exactly one is
+            always selected). Desktop only. */}
+        <div ref={segScrollRef} className="seg-scroller edge-fade explore-seg-row" style={{ padding: "0 var(--s-header-x) 10px" }}>
+          <SegmentedControl
+            options={TAB_OPTIONS}
+            value={tab}
+            onChange={setTab}
+            ariaLabel="Explore categories"
+          />
         </div>
 
         {/* Global Explore Filters — only shown for standard Category tabs */}
         {!isDiscover && (
           <div
+            ref={filterScrollRef}
+            className="explore-filter-row edge-fade"
             style={{
               display: "flex",
               alignItems: "center",
@@ -401,16 +364,18 @@ function ExplorePageInner() {
             }}
           >
             {/* Language filter */}
-            <PillSelect
+            <FilterPill
               value={selectedLanguage}
               onChange={(v) => dispatchFilter({ type: "SET_LANGUAGE", payload: v })}
               options={LANGUAGE_OPTIONS}
+              ariaLabel="Language"
             />
 
             {/* Genre filter */}
-            <PillSelect
+            <FilterPill
               value={selectedGenre}
               onChange={(v) => dispatchFilter({ type: "SET_GENRE", payload: v })}
+              ariaLabel="Genre"
               options={[
                 { value: "", label: "All Genres" },
                 ...genresList.map((g) => ({ value: String(g.id), label: g.name })),
@@ -418,38 +383,14 @@ function ExplorePageInner() {
             />
 
             {/* Sort by filter */}
-            <PillSelect
+            <FilterPill
               value={sortByFilter}
               onChange={(v) => dispatchFilter({ type: "SET_SORT", payload: v as DiscoverSort })}
               options={SORT_OPTIONS}
               active={sortByFilter !== "popularity.desc"}
+              ariaLabel="Sort by"
             />
 
-            {/* Clear button if any filter is set — IconClose from shared SSOT */}
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={() => dispatchFilter({ type: "RESET" })}
-                style={{
-                  background: "rgba(255, 255, 255, 0.08)",
-                  border: "1px solid var(--hairline)",
-                  borderRadius: "var(--radius-pill)",
-                  color: "var(--color-text-secondary)",
-                  padding: "7px 12px",
-                  fontSize: "12px",
-                  fontWeight: 500,
-                  cursor: "pointer",
-                  whiteSpace: "nowrap",
-                  flexShrink: 0,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "4px",
-                }}
-              >
-                <IconClose size={12} aria-hidden />
-                Reset
-              </button>
-            )}
           </div>
         )}
       </div>
@@ -514,7 +455,9 @@ function Grid({
 
   return (
     <div>
-      <div style={{ marginBottom: "24px" }}>
+      {/* Phones: the title menu already names the view, so this block is
+          visually hidden there (kept for screen readers). */}
+      <div className="explore-section-head" style={{ marginBottom: "24px" }}>
         <h2 className="h-section" style={{ fontSize: "20px", fontWeight: 700 }}>
           {cat?.label || "Explore"}
         </h2>
@@ -676,18 +619,20 @@ function Discover({
           }}
         >
           <FilterField label="Sort by">
-            <PillSelect
+            <FilterPill
               value={filters.sort_by || "popularity.desc"}
               onChange={(v) => setFilters((f) => ({ ...f, sort_by: v as DiscoverSort }))}
               active={filters.sort_by !== "popularity.desc"}
               options={SORT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+              ariaLabel="Sort by"
             />
           </FilterField>
 
           <FilterField label="Language">
-            <PillSelect
+            <FilterPill
               value={filters.with_original_language || ""}
               onChange={(v) => setFilters((f) => ({ ...f, with_original_language: v || undefined }))}
+              ariaLabel="Language"
               options={[
                 { value: "", label: "Any Language" },
                 ...LANGUAGE_OPTIONS.filter((o) => o.value !== "all"),

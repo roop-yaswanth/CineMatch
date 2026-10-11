@@ -11,6 +11,8 @@ import { useMounted } from "@/lib/useMounted";
 
 import { languageLabel, recommendationId, type Recommendation } from "@/lib/api";
 import { usePoster, useBackdrop, prefetchBackdrops } from "@/lib/usePoster";
+import { useInViewOnce } from "@/lib/useInView";
+import { emojiBurst } from "@/lib/emojiBurst";
 import type { Shelf } from "./shelves";
 
 export type QuickAction = "dislike" | "like" | "love" | "watchlist";
@@ -32,9 +34,11 @@ interface ShelfRowProps {
   index: number;
   /** First visible shelf renders images eagerly (LCP candidate). */
   priority?: boolean;
-  onOpenMovie: (movie: Recommendation) => void;
+  /** Receive the shelf too, so the parent can pass one stable callback for
+   *  every rail instead of a fresh closure per rail (which defeated memo). */
+  onOpenMovie: (movie: Recommendation, shelf: Shelf) => void;
   onOpenShelf: (shelf: Shelf) => void;
-  onQuickAction: (movie: Recommendation, action: QuickAction) => void;
+  onQuickAction: (movie: Recommendation, action: QuickAction, shelf: Shelf) => void;
 }
 
 /* ─── Section header ──────────────────────────────────────────────── */
@@ -104,7 +108,7 @@ function SectionHeader({ shelf, onSeeAll }: { shelf: Shelf; onSeeAll: () => void
 
 /* ─── Poster card ─────────────────────────────────────────────────── */
 
-function PosterCard({
+const PosterCard = memo(function PosterCard({
   movie,
   rank,
   priority,
@@ -114,23 +118,30 @@ function PosterCard({
   movie: Recommendation;
   rank?: number;
   priority?: boolean;
-  onOpen: () => void;
+  onOpen: (movie: Recommendation) => void;
   onQuickAction?: (movie: Recommendation, action: QuickAction) => void;
 }) {
   const tmdbId = recommendationId(movie);
-  const poster = usePoster(movie.poster_path, tmdbId, "w342", movie.original_language);
-  const backdrop = useBackdrop(movie.backdrop_path, tmdbId, "w780");
+  const cardRef = useRef<HTMLDivElement>(null);
+  // Artwork lookups wait until the card is about to scroll into view; a
+  // dashboard mounts ~450 cards and most are never seen.
+  const nearViewport = useInViewOnce(cardRef, "400px");
+  const poster = usePoster(movie.poster_path, tmdbId, "w342", movie.original_language, priority || nearViewport);
+  // The landscape backdrop is only used by the desktop hover preview, so it
+  // is fetched when the pointer arrives (racing the 700ms open delay).
+  const [previewArmed, setPreviewArmed] = useState(false);
+  const backdrop = useBackdrop(movie.backdrop_path, tmdbId, "w780", previewArmed);
   const previewImage = backdrop.src || poster;
   const imdb = movie.imdb_rating ? movie.imdb_rating.toFixed(1) : null;
   const [isHovered, setIsHovered] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number; width: number } | null>(null);
   const hoverTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const cardRef = useRef<HTMLDivElement>(null);
   const mounted = useMounted();
 
   const handleMouseEnter = () => {
     if (typeof window !== "undefined" && window.innerWidth >= 1200 && window.matchMedia("(hover: hover)").matches) {
+      setPreviewArmed(true);
       hoverTimerRef.current = setTimeout(() => {
         if (cardRef.current) {
           const rect = cardRef.current.getBoundingClientRect();
@@ -184,7 +195,7 @@ function PosterCard({
   }, [isHovered]);
 
   const handleOpen = () => {
-    onOpen();
+    onOpen(movie);
   };
 
   const handleQuick = (action: QuickAction) => {
@@ -197,13 +208,6 @@ function PosterCard({
     onQuickAction?.(movie, action);
   };
 
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      handleOpen();
-    }
-  };
-
   const genres = movie.genres?.length ? movie.genres.slice(0, 3) : movie.primary_genre ? [movie.primary_genre] : [];
 
   return (
@@ -214,15 +218,19 @@ function PosterCard({
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
     >
-      <div
-        role="button"
-        tabIndex={0}
-        aria-label={`${movie.title}${yearLabel(movie) ? ` (${yearLabel(movie)})` : ""} — open details`}
-        onClick={handleOpen}
-        onKeyDown={onKeyDown}
-        className="shelf-card"
-      >
-        <div className="shelf-poster-box">
+      {/* Pointer clicks anywhere on the card land here; keyboard activation
+          of the hit button below bubbles up to it too. */}
+      <div className="shelf-card" onClick={handleOpen}>
+        {/* Whole-card focus target. A real <button> (not a role="button" div
+            wrapping other buttons) keeps the quick actions reachable as
+            siblings and avoids nested-interactive a11y violations. */}
+        <button
+          type="button"
+          className="card-hit"
+          data-press="off"
+          aria-label={`${movie.title}${yearLabel(movie) ? ` (${yearLabel(movie)})` : ""} — open details`}
+        />
+        <div className={`shelf-poster-box${imgLoaded ? " is-loaded" : ""}`}>
           {rank != null && (
             <span className="shelf-rank-num" aria-hidden>{rank}</span>
           )}
@@ -231,6 +239,7 @@ function PosterCard({
             src={poster}
             alt=""
             loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : undefined}
             decoding="async"
             draggable={false}
             onLoad={() => setImgLoaded(true)}
@@ -261,7 +270,7 @@ function PosterCard({
                     type="button"
                     className="shelf-reaction-item"
                     aria-label={`Dislike ${movie.title}`}
-                    onClick={(e) => { e.stopPropagation(); e.currentTarget.blur(); handleQuick("dislike"); }}
+                    onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "dislike"); e.currentTarget.blur(); handleQuick("dislike"); }}
                   >
                     <span aria-hidden>🙁</span>
                     <span className="shelf-tooltip">Not for me</span>
@@ -270,7 +279,7 @@ function PosterCard({
                     type="button"
                     className="shelf-reaction-item"
                     aria-label={`Like ${movie.title}`}
-                    onClick={(e) => { e.stopPropagation(); e.currentTarget.blur(); handleQuick("like"); }}
+                    onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "like"); e.currentTarget.blur(); handleQuick("like"); }}
                   >
                     <span aria-hidden>😀</span>
                     <span className="shelf-tooltip">I like this</span>
@@ -279,7 +288,7 @@ function PosterCard({
                     type="button"
                     className="shelf-reaction-item"
                     aria-label={`Love ${movie.title}`}
-                    onClick={(e) => { e.stopPropagation(); e.currentTarget.blur(); handleQuick("love"); }}
+                    onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "love"); e.currentTarget.blur(); handleQuick("love"); }}
                   >
                     <span aria-hidden>😍</span>
                     <span className="shelf-tooltip">Love this!</span>
@@ -290,7 +299,7 @@ function PosterCard({
                   type="button"
                   className="shelf-action-btn shelf-action-btn--reaction"
                   aria-label={`Rate ${movie.title}`}
-                  onClick={(e) => { e.stopPropagation(); e.currentTarget.blur(); handleQuick("like"); }}
+                  onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "like"); e.currentTarget.blur(); handleQuick("like"); }}
                 >
                   <span aria-hidden style={{ fontSize: 16 }}>😀</span>
                   <span className="shelf-tooltip">Rate</span>
@@ -301,7 +310,7 @@ function PosterCard({
                 type="button"
                 className="shelf-action-btn shelf-action-btn--watchlist"
                 aria-label={`Add ${movie.title} to watchlist`}
-                onClick={(e) => { e.stopPropagation(); e.currentTarget.blur(); handleQuick("watchlist"); }}
+                onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "watchlist"); e.currentTarget.blur(); handleQuick("watchlist"); }}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                   <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
@@ -315,9 +324,27 @@ function PosterCard({
         <div className="shelf-card-info">
           <p className="poster-info-title">{movie.title}</p>
           <p className="poster-info-meta-text">
-            {[yearLabel(movie), movie.original_language ? languageLabel(movie.original_language) : "", formatRuntime(movie.runtime)]
-              .filter(Boolean)
-              .join(" · ")}
+            {/* Phones (≤767px) hide the poster badge and show the rating
+                here instead, dropping language/runtime so the line fits a
+                ~106px card; wider screens keep badge + full facts. */}
+            {imdb && (
+              <span className="shelf-meta-rating">
+                <span aria-hidden="true">★</span> {imdb}
+                {yearLabel(movie) && <span aria-hidden="true"> · </span>}
+              </span>
+            )}
+            {[
+              { key: "year", text: yearLabel(movie), className: undefined },
+              { key: "lang", text: movie.original_language ? languageLabel(movie.original_language) : "", className: "shelf-meta-extra" },
+              { key: "runtime", text: formatRuntime(movie.runtime), className: "shelf-meta-extra" },
+            ]
+              .filter((p) => p.text)
+              .map((p, i) => (
+                <span key={p.key} className={p.className}>
+                  {i > 0 && <span aria-hidden="true"> · </span>}
+                  {p.text}
+                </span>
+              ))}
           </p>
         </div>
       </div>
@@ -363,7 +390,7 @@ function PosterCard({
               }}
               onClick={() => {
                 handleMouseLeave();
-                onOpen();
+                onOpen(movie);
               }}
             >
               <img
@@ -460,7 +487,7 @@ function PosterCard({
                 }}
                 onClick={() => {
                   handleMouseLeave();
-                  onOpen();
+                  onOpen(movie);
                 }}
               >
                 {movie.title}
@@ -581,7 +608,7 @@ function PosterCard({
                   type="button"
                   onClick={() => {
                     handleMouseLeave();
-                    onOpen();
+                    onOpen(movie);
                   }}
                   style={{
                     flex: 1,
@@ -617,7 +644,7 @@ function PosterCard({
                           type="button"
                           className="shelf-reaction-item"
                           aria-label={`Dislike ${movie.title}`}
-                          onClick={() => handlePortalQuick("dislike")}
+                          onClick={(e) => { emojiBurst(e.currentTarget, "dislike"); handlePortalQuick("dislike"); }}
                         >
                           <span aria-hidden>🙁</span>
                           <span className="shelf-tooltip">Not for me</span>
@@ -626,7 +653,7 @@ function PosterCard({
                           type="button"
                           className="shelf-reaction-item"
                           aria-label={`Like ${movie.title}`}
-                          onClick={() => handlePortalQuick("like")}
+                          onClick={(e) => { emojiBurst(e.currentTarget, "like"); handlePortalQuick("like"); }}
                         >
                           <span aria-hidden>😀</span>
                           <span className="shelf-tooltip">I like this</span>
@@ -635,7 +662,7 @@ function PosterCard({
                           type="button"
                           className="shelf-reaction-item"
                           aria-label={`Love ${movie.title}`}
-                          onClick={() => handlePortalQuick("love")}
+                          onClick={(e) => { emojiBurst(e.currentTarget, "love"); handlePortalQuick("love"); }}
                         >
                           <span aria-hidden>😍</span>
                           <span className="shelf-tooltip">Love this!</span>
@@ -659,7 +686,7 @@ function PosterCard({
                         onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255, 255, 255, 0.20)"; e.currentTarget.style.transform = "scale(1.05)"; }}
                         onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255, 255, 255, 0.10)"; e.currentTarget.style.transform = "none"; }}
                         aria-label={`Rate ${movie.title}`}
-                        onClick={() => handlePortalQuick("like")}
+                        onClick={(e) => { emojiBurst(e.currentTarget, "like"); handlePortalQuick("like"); }}
                       >
                         <span aria-hidden style={{ fontSize: 16 }}>😀</span>
                       </button>
@@ -683,7 +710,7 @@ function PosterCard({
                       onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255, 255, 255, 0.20)"; e.currentTarget.style.transform = "scale(1.05)"; }}
                       onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255, 255, 255, 0.10)"; e.currentTarget.style.transform = "none"; }}
                       aria-label={`Add ${movie.title} to watchlist`}
-                      onClick={() => handlePortalQuick("watchlist")}
+                      onClick={(e) => { emojiBurst(e.currentTarget, "watchlist"); handlePortalQuick("watchlist"); }}
                     >
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                         <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
@@ -699,7 +726,7 @@ function PosterCard({
       )}
     </div>
   );
-}
+});
 
 function yearLabel(m: Recommendation): string {
   const y = typeof m.year === "number" ? m.year : parseInt(String(m.year ?? ""), 10);
@@ -708,7 +735,7 @@ function yearLabel(m: Recommendation): string {
 
 /* ─── Spotlight card ──────────────────────────────────────────────── */
 
-function SpotlightCard({
+const SpotlightCard = memo(function SpotlightCard({
   movie,
   priority,
   onOpen,
@@ -716,33 +743,34 @@ function SpotlightCard({
 }: {
   movie: Recommendation;
   priority?: boolean;
-  onOpen: () => void;
+  onOpen: (movie: Recommendation) => void;
   onQuickAction: (movie: Recommendation, action: QuickAction) => void;
 }) {
-  const backdrop = useBackdrop(movie.backdrop_path, recommendationId(movie));
-  const poster = usePoster(movie.poster_path, recommendationId(movie), "w342", movie.original_language);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const nearViewport = useInViewOnce(cardRef, "400px");
+  // Cards are ≤430px wide: w780 covers 2x DPR. ("original" was multi-MB.)
+  const backdrop = useBackdrop(movie.backdrop_path, recommendationId(movie), "w780", priority || nearViewport);
+  const poster = usePoster(movie.poster_path, recommendationId(movie), "w342", movie.original_language, priority || nearViewport);
   const hasBackdrop = !!backdrop.src;
   const imdb = movie.imdb_rating ? `★ ${movie.imdb_rating.toFixed(1)}` : (movie.vote_average ? `★ ${movie.vote_average.toFixed(1)}` : null);
   const runtime = formatRuntime(movie.runtime);
   const blurb = movie.reason?.trim() || movie.overview || "";
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-label={`${movie.title} — open details`}
-      onClick={onOpen}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); }
-      }}
-      className="spotlight-card"
-    >
+    <div ref={cardRef} className="spotlight-card" onClick={() => onOpen(movie)}>
+      <button
+        type="button"
+        className="card-hit"
+        data-press="off"
+        aria-label={`${movie.title} — open details`}
+      />
       <div className="spotlight-art">
         {hasBackdrop ? (
           <img
             src={backdrop.src!}
             alt=""
             loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : undefined}
             decoding="async"
             draggable={false}
           />
@@ -796,7 +824,7 @@ function SpotlightCard({
               type="button"
               className="shelf-reaction-item"
               aria-label={`Dislike ${movie.title}`}
-              onClick={(e) => { e.stopPropagation(); onQuickAction(movie, "dislike"); }}
+              onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "dislike"); onQuickAction(movie, "dislike"); }}
             >
               <span aria-hidden>🙁</span>
               <span className="shelf-tooltip">Not for me</span>
@@ -805,7 +833,7 @@ function SpotlightCard({
               type="button"
               className="shelf-reaction-item"
               aria-label={`Like ${movie.title}`}
-              onClick={(e) => { e.stopPropagation(); onQuickAction(movie, "like"); }}
+              onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "like"); onQuickAction(movie, "like"); }}
             >
               <span aria-hidden>😀</span>
               <span className="shelf-tooltip">I like this</span>
@@ -814,7 +842,7 @@ function SpotlightCard({
               type="button"
               className="shelf-reaction-item"
               aria-label={`Love ${movie.title}`}
-              onClick={(e) => { e.stopPropagation(); onQuickAction(movie, "love"); }}
+              onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "love"); onQuickAction(movie, "love"); }}
             >
               <span aria-hidden>😍</span>
               <span className="shelf-tooltip">Love this!</span>
@@ -826,7 +854,7 @@ function SpotlightCard({
             className="glass-pill"
             style={{ fontSize: 12, fontWeight: 600, padding: "7px 14px", cursor: "pointer", color: "#fff", background: "rgba(255,255,255,0.14)", display: "inline-flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap" }}
             aria-label={`Rate ${movie.title}`}
-            onClick={(e) => { e.stopPropagation(); onQuickAction(movie, "like"); }}
+            onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "like"); onQuickAction(movie, "like"); }}
           >
             <span>😀</span> Rate
           </button>
@@ -836,7 +864,7 @@ function SpotlightCard({
           type="button"
           className="glass-pill"
           style={{ fontSize: 12, fontWeight: 600, padding: "7px 14px", cursor: "pointer", color: "#fff", background: "rgba(255,255,255,0.14)", display: "inline-flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap" }}
-          onClick={(e) => { e.stopPropagation(); onQuickAction(movie, "watchlist"); }}
+          onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "watchlist"); onQuickAction(movie, "watchlist"); }}
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
@@ -846,7 +874,7 @@ function SpotlightCard({
       </div>
     </div>
   );
-}
+});
 
 /* ─── The row ─────────────────────────────────────────────────────── */
 
@@ -887,6 +915,11 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
   // A hidden "See all" anchor lives here so SectionHeader's pill can trigger
   // the overlay without threading another callback through the DOM order.
   const openShelf = useCallback(() => onOpenShelf(shelf), [onOpenShelf, shelf]);
+  const openMovie = useCallback((m: Recommendation) => onOpenMovie(m, shelf), [onOpenMovie, shelf]);
+  const quickAction = useCallback(
+    (m: Recommendation, a: QuickAction) => onQuickAction(m, a, shelf),
+    [onQuickAction, shelf]
+  );
 
   const scrollByPage = (dir: 1 | -1) => {
     const t = trackRef.current;
@@ -915,8 +948,8 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
                 <SpotlightCard
                   movie={m}
                   priority={priority && i < 2}
-                  onOpen={() => onOpenMovie(m)}
-                  onQuickAction={onQuickAction}
+                  onOpen={openMovie}
+                  onQuickAction={quickAction}
                 />
               </div>
             ))
@@ -926,8 +959,8 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
                   movie={m}
                   rank={shelf.variant === "ranked" ? i + 1 : undefined}
                   priority={priority && i < 4}
-                  onOpen={() => onOpenMovie(m)}
-                  onQuickAction={onQuickAction}
+                  onOpen={openMovie}
+                  onQuickAction={quickAction}
                 />
               </div>
             ))}

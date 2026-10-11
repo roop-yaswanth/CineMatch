@@ -9,8 +9,8 @@ import { authRepository } from "@/data/repositories/HttpAuthRepository";
 // The singleton uses the concrete adapter; callers import the service, not fetch.
 const repo: AuthRepository = authRepository;
 
-export async function signInWithGoogle(credential: string): Promise<UserSession> {
-  return repo.loginWithGoogle(credential);
+export async function signInWithGoogle(credential: string, ageConfirmed = false): Promise<UserSession> {
+  return repo.loginWithGoogle(credential, ageConfirmed);
 }
 
 export async function refreshSession(authToken: string): Promise<UserSession> {

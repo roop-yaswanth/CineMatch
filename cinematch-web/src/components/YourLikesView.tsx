@@ -16,6 +16,7 @@ import {
   type HistoryItem,
 } from "@/lib/api";
 import PageHeader from "@/components/ui/PageHeader";
+import FilterPill from "@/components/ui/FilterPill";
 import EmptyState from "@/components/ui/EmptyState";
 import MobileMenu from "@/components/MobileMenu";
 import { useSession } from "@/context/SessionContext";
@@ -232,9 +233,11 @@ export default function YourLikesView({ sessionId, onClose, initialFilter = "lov
           }
           rightSlot={
             <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-              {/* Desktop In-Watchlist Search Input */}
+              {/* Wide-desktop search field. Below 1360px the header has no room
+                  for it next to the nav capsule; the row under the header
+                  (.likes-row-search) takes over. */}
               <div
-                className="desktop-only"
+                className="likes-header-search"
                 style={{
                   position: "relative",
                   display: "flex",
@@ -262,7 +265,8 @@ export default function YourLikesView({ sessionId, onClose, initialFilter = "lov
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={interactionFilter === "watchlist" ? "Search watchlist…" : interactionFilter === "love" || interactionFilter === "like" ? "Search likes…" : "Search collection…"}
-                  className="dash-search"
+                  className="likes-search-input"
+                  aria-label="Search your collection"
                   style={{
                     width: "100%",
                     padding: "8px 28px 8px 34px",
@@ -299,9 +303,10 @@ export default function YourLikesView({ sessionId, onClose, initialFilter = "lov
           }
         />
 
-        {/* Mobile Search Input — Standardized to match main search (no iOS auto-zoom) */}
+        {/* Search row under the header — phones and compact desktop
+            (<1360px). Standardized to match main search (no iOS auto-zoom). */}
         <div
-          className="mobile-only"
+          className="likes-row-search"
           style={{
             padding: "8px var(--s-header-x) 4px",
             position: "relative",
@@ -385,52 +390,38 @@ export default function YourLikesView({ sessionId, onClose, initialFilter = "lov
           }}
         >
 
-          {/* Reaction / Interaction Filter Dropdown */}
-          <select
+          {/* Reaction / Interaction view (its value is the label) */}
+          <FilterPill
             value={interactionFilter}
-            onChange={(e) => {
-              const val = e.target.value as InteractionFilter;
+            onChange={(v) => {
+              const val = v as InteractionFilter;
               setInteractionFilter(val);
               router.replace(`/your-likes?filter=${val}`, { scroll: false });
             }}
-            className="filter-select"
-            data-active={interactionFilter !== "all" ? "true" : undefined}
-          >
-            {INTERACTION_FILTERS.map((filter) => (
-              <option key={filter.value} value={filter.value}>
-                {filter.label}
-              </option>
-            ))}
-          </select>
+            options={INTERACTION_FILTERS}
+            active={interactionFilter !== "all"}
+            ariaLabel="Show"
+            alwaysShowValue
+          />
 
           {/* Genre Filter */}
           {genres.length > 0 && (
-            <select
+            <FilterPill
               value={genreFilter}
-              onChange={(e) => setGenreFilter(e.target.value)}
-              className="filter-select"
-              data-active={genreFilter !== "all" ? "true" : undefined}
-            >
-              <option value="all">All Genres</option>
-              {genres.map((genre) => (
-                <option key={genre} value={genre}>{genre}</option>
-              ))}
-            </select>
+              onChange={setGenreFilter}
+              options={[{ value: "all", label: "All Genres" }, ...genres.map((g) => ({ value: g, label: g }))]}
+              ariaLabel="Genre"
+            />
           )}
 
           {/* Language Filter */}
           {languages.length > 0 && (
-            <select
+            <FilterPill
               value={languageFilter}
-              onChange={(e) => setLanguageFilter(e.target.value)}
-              className="filter-select"
-              data-active={languageFilter !== "all" ? "true" : undefined}
-            >
-              <option value="all">All Languages</option>
-              {languages.map((lang) => (
-                <option key={lang} value={lang}>{languageLabel(lang)}</option>
-              ))}
-            </select>
+              onChange={setLanguageFilter}
+              options={[{ value: "all", label: "All Languages" }, ...languages.map((l) => ({ value: l, label: languageLabel(l) }))]}
+              ariaLabel="Language"
+            />
           )}
         </div>
 
@@ -452,7 +443,8 @@ export default function YourLikesView({ sessionId, onClose, initialFilter = "lov
               style={{
                 display: "grid",
                 gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))",
-                gap: "16px",
+                // Same rhythm as Explore: row gap > art-to-caption gap.
+                gap: "32px 20px",
               }}
             >
               {Array.from({ length: 12 }).map((_, i) => (
@@ -475,6 +467,7 @@ export default function YourLikesView({ sessionId, onClose, initialFilter = "lov
               if (searchQuery.trim()) {
                 return (
                   <EmptyState
+                    tone="search"
                     title="No matching movies"
                     description={`No titles matching "${searchQuery}" found in your ${interactionFilter === "watchlist" ? "watchlist" : "collection"}.`}
                     cta={{
@@ -544,7 +537,8 @@ export default function YourLikesView({ sessionId, onClose, initialFilter = "lov
               style={{
                 display: "grid",
                 gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))",
-                gap: "16px",
+                // Same rhythm as Explore: row gap > art-to-caption gap.
+                gap: "32px 20px",
               }}
             >
               {filteredItems.map((item) => (
@@ -699,11 +693,11 @@ export default function YourLikesView({ sessionId, onClose, initialFilter = "lov
             display: none;
           }
           .likes-content {
-            padding: 12px !important;
+            padding: 16px 16px calc(120px + env(safe-area-inset-bottom)) !important;
           }
           .likes-grid {
-            grid-template-columns: repeat(2, 1fr) !important;
-            gap: 10px !important;
+            grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+            gap: 22px 10px !important;
           }
         }
       `}</style>

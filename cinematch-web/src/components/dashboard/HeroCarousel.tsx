@@ -5,10 +5,36 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 
 import { posterUrl, languageLabel, recommendationId, type Recommendation } from "@/lib/api";
-import { useBackdrop, usePoster } from "@/lib/usePoster";
+import { useBackdrop, usePoster, useTitleLogo } from "@/lib/usePoster";
+import HeroTrailer from "@/components/dashboard/HeroTrailer";
+import { emojiBurst } from "@/lib/emojiBurst";
+import { heroPalette, paletteSourceFor, type HeroPalette } from "@/lib/heroPalette";
+import { setTrailerConsent, useTrailerConsent } from "@/lib/privacy";
 
 const ROTATE_MS = 8000;
 const MAX_ITEMS = 5;
+/** Hover dwell before a trailer glimpse starts — long enough that sweeping
+ *  the pointer across the page never triggers video. */
+const PREVIEW_HOVER_MS = 900;
+
+/** Touch devices auto-play the glimpse (there is no hover to ask for it). */
+const AUTO_PREVIEW_DELAY_MS = 2500;
+/** An auto-started glimpse yields to the next slide after this long. */
+const AUTO_PREVIEW_MAX_MS = 30_000;
+
+function prefersSaveData(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  // Data Saver, or a connection too slow for video to be a nice surprise.
+  return !!conn?.saveData || /(^|-)2g$|^3g$/.test(conn?.effectiveType ?? "");
+}
+
+/** Responsive TMDB backdrop: w780 for phones, w1280 for desktop. "original"
+ *  (often 3840px, several MB) was previously the LCP image on every load. */
+function backdropSrcSet(src: string | null): string | undefined {
+  if (!src || !src.includes("/t/p/w1280/")) return undefined;
+  return `${src.replace("/t/p/w1280/", "/t/p/w780/")} 780w, ${src} 1280w`;
+}
 
 function formatRuntime(minutes?: number | string | null): string {
   if (!minutes) return "";
@@ -29,9 +55,11 @@ interface Props {
   onWatchlist?: (movie: Recommendation) => void;
   onLike?: (movie: Recommendation) => void;
   onAction?: (movie: Recommendation, action: "dislike" | "like" | "love" | "watchlist") => void;
+  /** Dominant colours of the showing slide's artwork (null = no clear tint). */
+  onPalette?: (palette: HeroPalette | null) => void;
 }
 
-export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlist, onLike, onAction }: Props) {
+export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlist, onLike, onAction, onPalette }: Props) {
   const [dismissedIds, setDismissedIds] = useState<Set<number>>(new Set());
 
   const activeMovies = useMemo(
@@ -51,42 +79,139 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   const wasInteractedRef = useRef(false);
   const reduceMotion = useReducedMotion();
 
-  const [liveLogos, setLiveLogos] = useState<Record<number, string | null>>({});
+  // Auto-rotation also stops while keyboard focus is inside the hero, while
+  // it is scrolled off-screen, and while the tab is hidden (WCAG 2.2.2, and
+  // no point decoding backdrops nobody can see).
+  const [focusWithin, setFocusWithin] = useState(false);
+  const [offscreen, setOffscreen] = useState(false);
+  const [tabHidden, setTabHidden] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => setOffscreen(!e.isIntersecting), { threshold: 0.15 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [items.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const onVis = () => setTabHidden(document.visibilityState === "hidden");
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+
+  // ── Trailer glimpses ──
+  // Hover the billboard (or press Preview on touch) and the still comes alive
+  // with a muted trailer. Never under reduced motion or Data Saver.
+  const [saveData] = useState(prefersSaveData);
+  const canPreview = !reduceMotion && !saveData;
+  const [hoverIntent, setHoverIntent] = useState(false);
+  const [manualPreview, setManualPreview] = useState(false);
+  const [trailerPlaying, setTrailerPlaying] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Phones/tablets have no hover: once a slide has settled, its glimpse
+  // starts on its own (muted).
+  const [isTouch] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(hover: none)").matches
+  );
+  const [autoIntent, setAutoIntent] = useState(false);
+  // Hover/auto glimpses load YouTube without a click, so they wait for an
+  // explicit opt-in (ePrivacy Art. 5(3)). Pressing Preview is itself an
+  // explicit request and always works.
+  const trailerConsent = useTrailerConsent();
+  const autoAllowed = trailerConsent === "granted";
+  const previewActive =
+    canPreview && (manualPreview || (autoAllowed && (hoverIntent || autoIntent))) && !offscreen && !tabHidden;
+
+  useEffect(() => () => {
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+  }, []);
+
+  const handleHeroEnter = () => {
+    setPaused(true);
+    if (!canPreview || !autoAllowed || !window.matchMedia("(hover: hover)").matches) return;
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = setTimeout(() => setHoverIntent(true), PREVIEW_HOVER_MS);
+  };
+  const handleHeroLeave = () => {
+    setPaused(false);
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = null;
+    setHoverIntent(false);
+    setManualPreview(false);
+  };
+
+  // No trailer / blocked / ended: quietly fall back to the still.
+  const handlePreviewUnavailable = useCallback(() => {
+    setManualPreview(false);
+    setHoverIntent(false);
+    setAutoIntent(false);
+  }, []);
+
+  const rotationPaused = paused || focusWithin || offscreen || tabHidden || manualPreview || trailerPlaying;
 
   // Clamp index to valid bounds
   const safeIndex = items.length > 0 ? Math.min(index, items.length - 1) : 0;
   const movie = items[safeIndex];
 
+  // Touch auto-preview: arm after the slide settles; re-arms per slide.
+  useEffect(() => {
+    if (!isTouch || !canPreview || !autoAllowed || offscreen || tabHidden || items.length === 0) return;
+    const t = setTimeout(() => setAutoIntent(true), AUTO_PREVIEW_DELAY_MS);
+    return () => {
+      clearTimeout(t);
+      setAutoIntent(false);
+    };
+  }, [isTouch, canPreview, autoAllowed, offscreen, tabHidden, safeIndex, items.length]);
+
+  // Cap an auto-started glimpse so one trailer never holds the billboard.
+  useEffect(() => {
+    if (!autoIntent || !trailerPlaying || items.length < 2) return;
+    const t = setTimeout(() => {
+      setAutoIntent(false);
+      setIndex((i) => (i + 1) % items.length);
+    }, AUTO_PREVIEW_MAX_MS);
+    return () => clearTimeout(t);
+  }, [autoIntent, trailerPlaying, items.length]);
+
   useEffect(() => {
     wasInteractedRef.current = false;
-
-    // Fetch live title logos from TMDB for the hero items
-    items.forEach((m) => {
-      const tmdbId = recommendationId(m);
-      if (!tmdbId) return;
-      fetch(`/api/tmdb?id=${tmdbId}`)
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.logo_path) {
-            setLiveLogos((prev) => ({ ...prev, [m.id]: data.logo_path }));
-          }
-        })
-        .catch(() => { });
-    });
   }, [items]);
 
-  // Auto-rotate. Pauses while `paused` is true (user touch/hover).
+  // Auto-rotate. Pauses on hover/touch, focus, off-screen or hidden tab.
   useEffect(() => {
-    if (items.length < 2 || paused) return;
+    if (items.length < 2 || rotationPaused) return;
     const t = setInterval(() => {
       setIndex((i) => (i + 1) % items.length);
     }, ROTATE_MS);
     return () => clearInterval(t);
-  }, [items.length, paused]);
+  }, [items.length, rotationPaused]);
+
+  // Warm the next slide's backdrop so the cross-fade never lands on black.
+  const nextMovie = items.length > 1 ? items[(safeIndex + 1) % items.length] : undefined;
+  const nextBackdrop = useBackdrop(
+    nextMovie?.backdrop_path,
+    nextMovie ? recommendationId(nextMovie) : 0,
+    "w1280",
+    !!nextMovie && !rotationPaused
+  );
+  useEffect(() => {
+    if (!nextBackdrop.src || rotationPaused) return;
+    const img = new Image();
+    const srcSet = backdropSrcSet(nextBackdrop.src);
+    if (srcSet) {
+      img.sizes = "100vw";
+      img.srcset = srcSet;
+    }
+    img.src = nextBackdrop.src;
+  }, [nextBackdrop.src, rotationPaused]);
 
   const goTo = useCallback(
     (targetIndex: number) => {
       wasInteractedRef.current = true;
+      setManualPreview(false);
       if (items.length === 0) return;
       setIndex(((targetIndex % items.length) + items.length) % items.length);
     },
@@ -171,13 +296,22 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
     }
     touchStartXRef.current = null;
     touchStartYRef.current = null;
+    // Touch has no "mouse leave": resume rotation once the finger lifts
+    // (it used to stay paused for the rest of the visit after one swipe).
+    setPaused(false);
   };
 
   if (items.length === 0) return null;
 
   return (
     <section
+      ref={sectionRef}
       aria-label="Featured"
+      aria-roledescription="carousel"
+      onFocus={() => setFocusWithin(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusWithin(false);
+      }}
       style={{
         position: "relative",
         width: "100%",
@@ -192,8 +326,8 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
         maskImage:
           "linear-gradient(180deg, #000 0%, #000 82%, transparent 100%)",
       }}
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
+      onMouseEnter={handleHeroEnter}
+      onMouseLeave={handleHeroLeave}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
@@ -203,7 +337,24 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
             <HeroSlide
               key={recommendationId(movie)}
               movie={movie}
-              liveLogo={liveLogos[movie.id] ?? null}
+              priority={safeIndex === 0}
+              previewActive={previewActive}
+              canPreview={canPreview}
+              askTrailerConsent={canPreview && trailerConsent === null}
+              manualPreview={manualPreview}
+              trailerPlaying={trailerPlaying}
+              muted={muted}
+              onTogglePreview={() => {
+                if (manualPreview || trailerPlaying || hoverIntent) {
+                  setManualPreview(false);
+                  setHoverIntent(false);
+                } else {
+                  setManualPreview(true);
+                }
+              }}
+              onPlayingChange={setTrailerPlaying}
+              onPreviewUnavailable={handlePreviewUnavailable}
+              onPalette={onPalette}
               onOpenDetail={onOpenDetail}
               onWatchlist={handleWatchlistInternal}
               onLike={(m) => handleActionInternal(m, "like")}
@@ -212,6 +363,31 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
           )}
         </AnimatePresence>
       </div>
+
+      {/* Sound toggle — only while a trailer glimpse is actually playing. */}
+      {trailerPlaying && (
+        <button
+          type="button"
+          className="hero-mute-btn"
+          onClick={() => setMuted((m) => !m)}
+          aria-label={muted ? "Unmute trailer" : "Mute trailer"}
+          aria-pressed={!muted}
+        >
+          {muted ? (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <line x1="23" y1="9" x2="17" y2="15" />
+              <line x1="17" y1="9" x2="23" y2="15" />
+            </svg>
+          ) : (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </svg>
+          )}
+        </button>
+      )}
 
       {/* Pagination dots */}
       {items.length > 1 && (
@@ -224,14 +400,16 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
             display: "flex",
             gap: 2,
           }}
-          aria-hidden
+          role="group"
+          aria-label="Featured titles"
         >
           {items.map((_, i) => (
             <button
               key={i}
               type="button"
               onClick={() => goTo(i)}
-              aria-label={`Show featured item ${i + 1}`}
+              aria-label={`Show featured title ${i + 1} of ${items.length}`}
+              aria-current={i === safeIndex ? "true" : undefined}
               style={{
                 padding: "8px 4px",
                 background: "transparent",
@@ -253,7 +431,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
                   transition: "width 240ms ease, background 240ms ease",
                 }}
               >
-                {i === safeIndex && !paused && !reduceMotion && (
+                {i === safeIndex && !rotationPaused && !reduceMotion && (
                   <motion.span
                     key={`prog-${safeIndex}`}
                     initial={{ scaleX: 0 }}
@@ -268,7 +446,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
                     }}
                   />
                 )}
-                {i === safeIndex && (paused || reduceMotion) && (
+                {i === safeIndex && (rotationPaused || reduceMotion) && (
                   <span style={{ position: "absolute", inset: 0, borderRadius: 999, background: "rgba(255,255,255,0.95)" }} />
                 )}
               </span>
@@ -282,25 +460,70 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
 
 function HeroSlide({
   movie,
-  liveLogo,
+  priority,
+  previewActive,
+  canPreview,
+  askTrailerConsent,
+  manualPreview,
+  trailerPlaying,
+  muted,
+  onTogglePreview,
+  onPlayingChange,
+  onPreviewUnavailable,
+  onPalette,
   onOpenDetail,
   onWatchlist,
   onLike,
   onAction,
 }: {
   movie: Recommendation;
-  liveLogo: string | null;
+  /** First slide is the LCP element: fetch it at high priority. */
+  priority: boolean;
+  previewActive: boolean;
+  canPreview: boolean;
+  /** Not yet asked whether trailers may autoplay: show the one-time prompt. */
+  askTrailerConsent: boolean;
+  manualPreview: boolean;
+  trailerPlaying: boolean;
+  muted: boolean;
+  onTogglePreview: () => void;
+  onPlayingChange: (playing: boolean) => void;
+  onPreviewUnavailable: () => void;
+  onPalette?: (palette: HeroPalette | null) => void;
   onOpenDetail: (m: Recommendation) => void;
   onWatchlist?: (m: Recommendation) => void;
   onLike?: (m: Recommendation) => void;
   onAction?: (m: Recommendation, action: "dislike" | "like" | "love" | "watchlist") => void;
 }) {
   const tmdbId = recommendationId(movie);
-  const backdrop = useBackdrop(movie.backdrop_path, tmdbId, "original");
+  const backdrop = useBackdrop(movie.backdrop_path, tmdbId, "w1280");
   const poster = usePoster(movie.poster_path, tmdbId, "w780", movie.original_language);
+  const liveLogo = useTitleLogo(tmdbId);
 
   const backdropUrl = backdrop.src || poster;
   const hasRealBackdrop = !!backdrop.src;
+
+  // Ambient underglow: sample this slide's artwork once it is showing, in
+  // idle time so it never competes with the hero image itself.
+  useEffect(() => {
+    if (!onPalette) return;
+    const src = paletteSourceFor(backdropUrl);
+    if (!src) return;
+    let cancelled = false;
+    const run = () => {
+      heroPalette(src).then((p) => {
+        if (!cancelled) onPalette(p);
+      });
+    };
+    const ric = typeof window.requestIdleCallback === "function"
+      ? window.requestIdleCallback(run, { timeout: 1200 })
+      : window.setTimeout(run, 200);
+    return () => {
+      cancelled = true;
+      if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(ric);
+      else window.clearTimeout(ric);
+    };
+  }, [backdropUrl, onPalette]);
 
   const year = movie.year ? String(movie.year) : "";
   const lang = movie.original_language ? languageLabel(movie.original_language) : "";
@@ -326,6 +549,10 @@ function HeroSlide({
       >
         <img
           src={backdropUrl}
+          srcSet={hasRealBackdrop ? backdropSrcSet(backdrop.src) : undefined}
+          sizes="100vw"
+          fetchPriority={priority ? "high" : undefined}
+          decoding={priority ? "sync" : "async"}
           alt=""
           className={`hero-backdrop-img ${!hasRealBackdrop ? "hero-backdrop-blur" : ""}`}
           style={{
@@ -338,6 +565,15 @@ function HeroSlide({
             ...(!hasRealBackdrop && { filter: "blur(24px) saturate(1.4)", transform: "scale(1.1)" }),
           }}
         />
+        {canPreview && (
+          <HeroTrailer
+            tmdbId={tmdbId}
+            active={previewActive}
+            muted={muted}
+            onPlayingChange={onPlayingChange}
+            onUnavailable={onPreviewUnavailable}
+          />
+        )}
         <div
           aria-hidden
           style={{
@@ -363,11 +599,17 @@ function HeroSlide({
         }}
       >
         <motion.div
+          className={`hero-copy${trailerPlaying ? " is-quiet" : ""}`}
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -6 }}
           transition={{ duration: 0.35, ease: "easeOut" }}
         >
+          {movie.kicker && (
+            <span className={`hero-kicker${movie.kicker === "Trending now" ? " is-trending" : ""}`}>
+              {movie.kicker}
+            </span>
+          )}
 
           <div
             style={{
@@ -393,7 +635,7 @@ function HeroSlide({
                 }}
               />
             ) : (
-              <h1
+              <h2
                 style={{
                   margin: 0,
                   fontSize: "clamp(24px, 5vw, 40px)",
@@ -406,7 +648,7 @@ function HeroSlide({
                 }}
               >
                 {movie.title}
-              </h1>
+              </h2>
             )}
           </div>
 
@@ -420,9 +662,11 @@ function HeroSlide({
             </div>
           )}
 
+          {movie.reason && <p className="hero-why">{movie.reason}</p>}
+
           {movie.overview && (
             <p
-              className="desktop-only"
+              className="desktop-only hero-overview"
               style={{
                 margin: "12px 0 0",
                 fontSize: 14,
@@ -458,16 +702,39 @@ function HeroSlide({
             {onWatchlist && (
               <button
                 type="button"
-                className="btn btn-secondary"
+                className="btn btn-secondary hero-watchlist-btn"
                 style={{ minHeight: 44, padding: "0 clamp(12px, 2.5vw, 18px)", whiteSpace: "nowrap" }}
-                onClick={() => {
+                aria-label={`Add ${movie.title} to watchlist`}
+                onClick={(e) => {
+                  emojiBurst(e.currentTarget, "watchlist");
                   onWatchlist(movie);
                 }}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                   <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
                 </svg>
-                Watchlist
+                <span className="hero-btn-label">Watchlist</span>
+              </button>
+            )}
+            {canPreview && (
+              <button
+                type="button"
+                className="btn btn-secondary hero-preview-btn"
+                style={{ minHeight: 44, padding: "0 clamp(12px, 2.5vw, 18px)", whiteSpace: "nowrap" }}
+                onClick={onTogglePreview}
+                aria-pressed={manualPreview || trailerPlaying}
+              >
+                {manualPreview || trailerPlaying ? (
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                    <rect x="6" y="5" width="4" height="14" rx="1" />
+                    <rect x="14" y="5" width="4" height="14" rx="1" />
+                  </svg>
+                ) : (
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                    <polygon points="6 4 20 12 6 20 6 4" />
+                  </svg>
+                )}
+                {manualPreview || trailerPlaying ? "Stop preview" : "Preview"}
               </button>
             )}
             {(onAction || onLike) && (
@@ -478,6 +745,18 @@ function HeroSlide({
               />
             )}
           </div>
+
+          {askTrailerConsent && (
+            <div className="hero-consent" role="group" aria-label="Trailer autoplay">
+              <span className="hero-consent-text">Autoplay trailers? They stream from YouTube.</span>
+              <button type="button" className="hero-consent-btn is-primary" onClick={() => setTrailerConsent("granted")}>
+                Allow
+              </button>
+              <button type="button" className="hero-consent-btn" onClick={() => setTrailerConsent("denied")}>
+                Not now
+              </button>
+            </div>
+          )}
         </motion.div>
       </div>
     </motion.div>
@@ -577,6 +856,7 @@ function HeroReactionButton({
               aria-label={`Dislike ${movie.title}`}
               onClick={(e) => {
                 e.stopPropagation();
+                emojiBurst(e.currentTarget, "dislike");
                 handleSelect("dislike");
               }}
               style={{ width: 36, height: 36, fontSize: 20 }}
@@ -590,6 +870,7 @@ function HeroReactionButton({
               aria-label={`Like ${movie.title}`}
               onClick={(e) => {
                 e.stopPropagation();
+                emojiBurst(e.currentTarget, "like");
                 handleSelect("like");
               }}
               style={{ width: 36, height: 36, fontSize: 20 }}
@@ -603,6 +884,7 @@ function HeroReactionButton({
               aria-label={`Love ${movie.title}`}
               onClick={(e) => {
                 e.stopPropagation();
+                emojiBurst(e.currentTarget, "love");
                 handleSelect("love");
               }}
               style={{ width: 36, height: 36, fontSize: 20 }}

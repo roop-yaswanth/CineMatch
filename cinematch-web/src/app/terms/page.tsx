@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import LegalShell from "@/components/ui/LegalShell";
 
 export const metadata: Metadata = {
@@ -7,112 +8,122 @@ export const metadata: Metadata = {
   alternates: { canonical: "/terms" },
 };
 
-const UPDATED = "2026-09-08";
+// Keep in sync with TERMS_VERSION in cinematchproapi/mongo_store.py.
+const UPDATED = "2026-10-11";
+const CONTACT = "class2t24@gmail.com";
 
 export default function TermsPage() {
   return (
     <LegalShell title="Terms of Service" updated={UPDATED}>
       <p>
-        Welcome to CineMatch. By accessing or using the service, you agree to be bound by
-        these Terms of Service. If you don&rsquo;t agree, please don&rsquo;t use the service.
+        Welcome to CineMatch. By creating an account or using the service, you agree to
+        these Terms and acknowledge our <Link href="/privacy">Privacy Policy</Link>. If you
+        don&rsquo;t agree, please don&rsquo;t use the service.
       </p>
 
       <h2>1. The service</h2>
       <p>
-        CineMatch is a personal movie-recommendation service. We use your stated
-        preferences and your interactions (likes, watchlists, dismissals) to suggest
-        films, primarily sourced through The Movie Database (TMDB) API.
+        CineMatch is a free, non-commercial movie-recommendation service run as a student
+        project. It suggests films using the preferences you set and the titles you rate.
+        It does not stream or sell movies.
       </p>
 
-      <h2>2. Your account</h2>
-      <p>
-        Sign-in is via Google. You&rsquo;re responsible for the security of the Google
-        account you use to sign in. You agree not to share access or impersonate
-        other people.
-      </p>
+      <h2>2. Who can use it</h2>
+      <ul>
+        <li>
+          You must be <strong>18 or older</strong>. The catalogue includes films for mature
+          audiences, and we don&rsquo;t collect data from minors. We ask your age before
+          sign-in and may close accounts we believe belong to someone younger.
+        </li>
+        <li>
+          CineMatch is <strong>not offered in mainland China or Russia</strong>. Please
+          don&rsquo;t use it from those countries or bypass the regional restriction.
+        </li>
+      </ul>
 
-      <h2>3. Age requirement</h2>
+      <h2>3. Your account</h2>
       <p>
-        You must be at least 13 years old to use CineMatch (16 in the EU/UK).
-        The catalog can include films rated for mature audiences. If you&rsquo;re
-        under the required age, please don&rsquo;t use the service.
+        You sign in with Google and are responsible for keeping that Google account
+        secure. Don&rsquo;t share access to your account or impersonate anyone. You can
+        delete your account at any time in Preferences → Privacy &amp; data. Deletion is
+        permanent.
       </p>
 
       <h2>4. Acceptable use</h2>
       <ul>
-        <li>Don&rsquo;t use CineMatch to scrape, mass-extract, or resell TMDB data.</li>
-        <li>Don&rsquo;t attempt to disrupt, reverse-engineer, or attack the service.</li>
-        <li>Don&rsquo;t upload or submit content that violates anyone&rsquo;s rights.</li>
-        <li>Don&rsquo;t use automated means (bots, scripts) to access the service except
-        through our public interface at normal human rates.</li>
+        <li>Don&rsquo;t scrape, mass-download or resell data from the service.</li>
+        <li>Don&rsquo;t try to disrupt, overload, reverse-engineer or break into the service.</li>
+        <li>Don&rsquo;t use bots or scripts except through the normal interface at human pace.</li>
+        <li>Don&rsquo;t use the service to break any law or anyone else&rsquo;s rights.</li>
       </ul>
 
       <h2>5. Third-party content</h2>
       <p>
-        Movie data, posters, watch-provider data, and trailers come from TMDB
-        (via JustWatch data for providers) and YouTube; ratings shown alongside
-        titles include IMDb data. CineMatch is not endorsed or certified by any
-        of them. Their respective terms apply to that content.
+        Movie data and artwork come from TMDB, watch-provider data from JustWatch via TMDB,
+        ratings from IMDb, and trailers from YouTube. CineMatch is not endorsed or certified
+        by any of them. Their content belongs to its owners and their terms apply to it.
+        We don&rsquo;t guarantee it&rsquo;s accurate or complete.
       </p>
 
-      <h2>6. Disclaimer</h2>
+      <h2>6. Recommendations</h2>
       <p>
-        The service is provided &ldquo;as is&rdquo; and &ldquo;as available&rdquo; without warranty
-        of any kind, express or implied, including merchantability, fitness for
-        a particular purpose, and non-infringement. Recommendations are
-        algorithmic suggestions, not professional advice. We don&rsquo;t guarantee
-        uninterrupted availability, accuracy of third-party metadata, or fitness
-        for any particular purpose.
+        Recommendations are automated suggestions for entertainment only, not professional
+        advice. Age ratings and content warnings may be missing or wrong. Check them before
+        you watch.
       </p>
 
-      <h2>7. Limitation of liability</h2>
+      <h2>7. Disclaimer</h2>
       <p>
-        To the maximum extent permitted by law, CineMatch and its operators are
-        not liable for any indirect, incidental, special, consequential, or
-        punitive damages, or any loss of data, profits, or goodwill, arising
-        from your use of (or inability to use) the service — even if advised of
-        the possibility. Our total liability for any claim is limited to the
-        amount you paid us (the service is free, so $0). Your sole remedy for
-        dissatisfaction is to stop using the service. Nothing here limits
-        liability where the law doesn&rsquo;t allow it.
+        The service is provided &ldquo;as is&rdquo; and &ldquo;as available&rdquo;. To the
+        extent the law allows, we disclaim all warranties, express or implied, including
+        merchantability, fitness for a particular purpose and non-infringement. We
+        don&rsquo;t promise the service will be uninterrupted or error-free, and we may
+        change or discontinue it.
       </p>
 
-      <h2>8. Termination</h2>
+      <h2>8. Limitation of liability</h2>
       <p>
-        We may suspend or terminate access for accounts that abuse the service,
-        violate these terms, or threaten the stability of the platform for other
-        users. You may stop using the service and request deletion of your data
-        at any time (see Privacy Policy).
+        To the extent the law allows, CineMatch and its operators are not liable for any
+        indirect, incidental, special, consequential or punitive damages, or for lost data,
+        profits or goodwill, arising from your use of the service. The service is free, so
+        our total liability for any claim is limited to USD $0. Nothing in these Terms
+        limits liability for death or personal injury caused by negligence, for fraud, or
+        for anything else that can&rsquo;t be limited by law.
       </p>
 
-      <h2>9. Governing law</h2>
+      <h2>9. Suspension and termination</h2>
       <p>
-        These terms are governed by the laws of the State of Florida, USA,
-        excluding conflict-of-law rules. CineMatch is a non-commercial student
-        project operated from Florida.
+        We may suspend or close accounts that break these Terms, abuse the service, or put
+        other users at risk. Where reasonable, we&rsquo;ll tell you why. You can stop using
+        CineMatch and delete your account at any time.
       </p>
 
       <h2>10. Intellectual property</h2>
       <p>
-        The CineMatch interface, ranking logic, and branding are ours. Movie
-        metadata, posters, ratings, trailers, and provider logos belong to
-        their respective owners (TMDB, IMDb, YouTube, JustWatch, and the
-        studios). We grant you a personal, non-commercial, non-transferable,
-        revocable license to use the service. You don&rsquo;t acquire any
-        ownership rights in the service or in any third-party content shown
-        through it.
+        The CineMatch interface, ranking logic and branding belong to us. We give you a
+        personal, non-commercial, non-transferable, revocable licence to use the service.
+        Third-party content remains its owners&rsquo; property.
       </p>
 
-      <h2>11. Changes</h2>
+      <h2>11. Governing law and your local rights</h2>
       <p>
-        We may update these terms from time to time. Material changes will be reflected
-        by updating the &ldquo;Last updated&rdquo; date at the top of this page. Continued use of
-        the service after changes constitutes acceptance.
+        These Terms are governed by the laws of the State of Florida, USA, without regard to
+        conflict-of-law rules. If you&rsquo;re a consumer, you keep any protection that the
+        mandatory laws of the country you live in give you. You may bring claims in your
+        local courts where those laws allow. Nothing in these Terms affects your statutory
+        rights.
       </p>
 
-      <h2>12. Contact</h2>
+      <h2>12. Changes</h2>
       <p>
-        Questions? Email <a href="mailto:class2t24@gmail.com">Cinematch Team</a>.
+        If we change these Terms materially, we&rsquo;ll update the date above and ask you
+        to accept the new version the next time you sign in. Changes don&rsquo;t apply to
+        anything that happened before them.
+      </p>
+
+      <h2>13. Contact</h2>
+      <p>
+        Questions or complaints: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.
       </p>
     </LegalShell>
   );

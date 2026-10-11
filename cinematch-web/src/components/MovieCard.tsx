@@ -3,8 +3,10 @@
 import { memo, useCallback, useRef, useState } from "react";
 import { motion, AnimatePresence, type Transition } from "framer-motion";
 import { usePoster } from "@/lib/usePoster";
+import { useInViewOnce } from "@/lib/useInView";
+import { emojiBurst } from "@/lib/emojiBurst";
 import { recommendationId, type Movie, type Recommendation, type ExploreMovie } from "@/lib/api";
-import { StatusBadge, RatingBadge, PosterInfo } from "./MovieCard.parts";
+import { StatusBadge, PosterInfo, CardCaption } from "./MovieCard.parts";
 export type QuickAction = "dislike" | "like" | "love" | "watchlist";
 export type ActionType = QuickAction;
 
@@ -16,7 +18,7 @@ type MotionDivProps = {
   onMouseLeave: () => void;
   onFocus: () => void;
   onBlur: () => void;
-  onKeyDown: (e: React.KeyboardEvent) => void;
+  onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => void;
   tabIndex: number;
   role: "button" | undefined;
   "aria-label": string | undefined;
@@ -65,8 +67,9 @@ const imageStyle: React.CSSProperties = {
   transition: "transform var(--dur-slow) var(--ease-spring)",
 };
 
+// Restrained hover: a slight lift of the artwork only (the whole card used
+// to lift *and* scale on top of the artwork's own lift).
 const hoverStyle: React.CSSProperties = {
-  transform: "translateY(-6px) scale(1.02)",
   zIndex: 30,
 };
 
@@ -99,7 +102,12 @@ export const MovieCard = memo(function MovieCard({
   onQuickAction,
 }: MovieCardProps) {
   const posterSize = compact ? "w342" : "w500";
-  const poster = usePoster(movie.poster_path, recommendationId(movie), posterSize, movie.original_language);
+  const cardRef = useRef<HTMLDivElement>(null);
+  // Defer the English-art / missing-poster lookup until the card nears the
+  // viewport — long Explore/Likes grids no longer fire one request per card
+  // on mount.
+  const nearViewport = useInViewOnce(cardRef, "400px");
+  const poster = usePoster(movie.poster_path, recommendationId(movie), posterSize, movie.original_language, priority || nearViewport);
 
   const imdb = ("imdb_rating" in movie && movie.imdb_rating)
     ? (movie.imdb_rating as number).toFixed(1)
@@ -107,28 +115,25 @@ export const MovieCard = memo(function MovieCard({
   const tmdbRating = movie.vote_average ? movie.vote_average.toFixed(1) : null;
 
   const [imgLoaded, setImgLoaded] = useState(false);
-  const cardRef = useRef<HTMLDivElement>(null);
 
   const handleHoverStart = useCallback(() => {
-    if (cardRef.current) {
-      cardRef.current.style.transform = compact ? "translateY(-4px) scale(1.03)" : "translateY(-6px) scale(1.02)";
-      cardRef.current.style.zIndex = "30";
-    }
-  }, [compact]);
-
-  const handleHoverEnd = useCallback(() => {
-    if (cardRef.current) {
-      cardRef.current.style.transform = "";
-      cardRef.current.style.zIndex = "";
-    }
+    if (cardRef.current) cardRef.current.style.zIndex = "30";
   }, []);
 
-  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if ((e.key === "Enter" || e.key === " ") && onQuickAction) {
+  const handleHoverEnd = useCallback(() => {
+    if (cardRef.current) cardRef.current.style.zIndex = "";
+  }, []);
+
+  // Enter/Space must do what the card announces ("View details"): forward a
+  // click so the parent's open handler runs. It used to fire a "like",
+  // silently rating movies for keyboard users.
+  const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return; // a quick-action button has focus
+    if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      onQuickAction(movie, "like");
+      e.currentTarget.click();
     }
-  }, [movie, onQuickAction]);
+  }, []);
 
   const cardContainerStyle: React.CSSProperties = overlay
     ? { ...overlayCardStyle, borderRadius: compact ? "14px" : "var(--radius-poster)" }
@@ -147,9 +152,9 @@ export const MovieCard = memo(function MovieCard({
 
   const posterFrame = (
     <motion.div
-      className="card-poster-frame"
+      className={`card-poster-frame${imgLoaded ? " is-loaded" : ""}`}
       style={posterFrameStyle(compact)}
-      whileHover={overlay ? { scale: 1.03, y: -4 } : { scale: 1.02, y: -4 }}
+      whileHover={overlay ? { scale: 1.03, y: -4 } : { y: -3 }}
       transition={springTransition}
     >
       <img
@@ -171,8 +176,9 @@ export const MovieCard = memo(function MovieCard({
           }
         }}
       />
-      <StatusBadge movie={movie} />
-      {!overlay && (imdb || tmdbRating) && <RatingBadge score={imdb || tmdbRating!} />}
+      {/* Overlay (onboarding) cards keep their status badge on the art;
+          grid cards carry status and rating in the caption below instead. */}
+      {overlay && <StatusBadge movie={movie} />}
 
       {/* Persistent Action Badges on Poster */}
       {!overlay && (userRating || isWatchlist) && (
@@ -209,6 +215,7 @@ export const MovieCard = memo(function MovieCard({
                 aria-label={`Dislike ${movie.title}`}
                 onClick={(e) => {
                   e.stopPropagation();
+                  emojiBurst(e.currentTarget, "dislike");
                   e.currentTarget.blur();
                   onQuickAction(movie, "dislike");
                 }}
@@ -222,6 +229,7 @@ export const MovieCard = memo(function MovieCard({
                 aria-label={`Like ${movie.title}`}
                 onClick={(e) => {
                   e.stopPropagation();
+                  emojiBurst(e.currentTarget, "like");
                   e.currentTarget.blur();
                   onQuickAction(movie, "like");
                 }}
@@ -235,6 +243,7 @@ export const MovieCard = memo(function MovieCard({
                 aria-label={`Love ${movie.title}`}
                 onClick={(e) => {
                   e.stopPropagation();
+                  emojiBurst(e.currentTarget, "love");
                   e.currentTarget.blur();
                   onQuickAction(movie, "love");
                 }}
@@ -277,6 +286,7 @@ export const MovieCard = memo(function MovieCard({
             aria-label={isWatchlist ? `Remove ${movie.title} from watchlist` : `Add ${movie.title} to watchlist`}
             onClick={(e) => {
               e.stopPropagation();
+              if (!isWatchlist) emojiBurst(e.currentTarget, "watchlist");
               e.currentTarget.blur();
               onQuickAction(movie, "watchlist");
             }}
@@ -359,7 +369,7 @@ export const MovieCard = memo(function MovieCard({
     children: (
       <>
         {posterFrame}
-        <PosterInfo movie={movie} showFullDate={showFullDate} />
+        <CardCaption movie={movie} rating={imdb || tmdbRating} />
       </>
     ),
   });
