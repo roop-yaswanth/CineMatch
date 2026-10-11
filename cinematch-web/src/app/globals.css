@@ -3169,8 +3169,6 @@ a[role="button"]:active,
 /* Skeleton hero block matching HeroCarousel dimensions */
 .dash-hero-skel {
   width: 100%;
-  height: clamp(460px, 58vh, 640px);
-  min-height: 420px;
 }
 
 .collection-grid {
@@ -3248,12 +3246,30 @@ a[role="button"]:active,
    size itself from the layer (cqw/cqh) rather than the viewport. */
 .hero-trailer {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  /* The billboard box on desktop; the 16:9 media box on phones. Never the
+     rail bleed below. */
+  height: var(--hero-media-h, 100%);
+  z-index: 1;
   overflow: hidden;
   container-type: size;
   pointer-events: none;
   opacity: 0;
   transition: opacity 900ms ease;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 72%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 72%, transparent 100%);
+}
+
+/* Same readability scrim the still has, over the footage. */
+.hero-trailer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(5, 5, 7, 0.45) 0%, rgba(5, 5, 7, 0) 20%, rgba(5, 5, 7, 0) 52%, rgba(5, 5, 7, 0.4) 100%),
+    linear-gradient(90deg, rgba(5, 5, 7, 0.5) 0%, rgba(5, 5, 7, 0.12) 42%, rgba(5, 5, 7, 0) 62%);
 }
 
 .hero-trailer.is-playing {
@@ -3264,10 +3280,10 @@ a[role="button"]:active,
   position: absolute;
   top: 50%;
   left: 50%;
-  width: max(100cqw, 177.78cqh);
-  height: max(100cqh, 56.25cqw);
-  /* Over-scale slightly to crop YouTube's title bar and corner branding. */
-  transform: translate(-50%, -50%) scale(1.18);
+  /* Size + scale are set inline by HeroTrailer (oversized layout so YouTube
+     serves 1080p+, scaled back down to cover this box). */
+  width: 100%;
+  height: 100%;
   border: 0;
 }
 
@@ -3397,6 +3413,22 @@ a[role="button"]:active,
     transition: background 260ms ease, border-color 260ms ease, box-shadow 260ms ease, filter 260ms ease;
   }
 
+  /* Search over the hero: same glass as the nav capsule, opaque enough to
+     read on bright frames (the bare 6% white vanished over footage). */
+  .dash-topbar--floating .dash-search {
+    background: linear-gradient(180deg, rgba(42, 44, 56, 0.62) 0%, rgba(16, 17, 24, 0.78) 100%);
+    -webkit-backdrop-filter: blur(20px) saturate(1.8);
+    backdrop-filter: blur(20px) saturate(1.8);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: rgba(255, 255, 255, 0.66);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 24px rgba(0, 0, 0, 0.3);
+  }
+
+  .dash-topbar--floating .dash-search:hover {
+    background: linear-gradient(180deg, rgba(52, 54, 68, 0.7) 0%, rgba(22, 23, 32, 0.84) 100%);
+    border-color: rgba(255, 255, 255, 0.24);
+  }
+
   /* Over posters the wordmark needs its own glass to stay legible. */
   .dash-topbar--floating.is-scrolled .dash-brand,
   .page-header--floating.is-scrolled .dash-brand {
@@ -3506,13 +3538,8 @@ a[role="button"]:active,
   }
 }
 
-/* Mobile hero actions: one row — [More info] [bookmark] [react]. The
-   trailer glimpse auto-plays on touch devices, so no Preview button. */
+/* Mobile hero actions: one row — [More info] [bookmark] [react]. */
 @media (max-width: 899px) {
-  .hero-preview-btn {
-    display: none !important;
-  }
-
   .hero-watchlist-btn {
     width: 44px;
     min-width: 44px;
@@ -4202,4 +4229,241 @@ a[role="button"]:active,
   background: rgba(255, 255, 255, 0.92);
   border-color: transparent;
   color: #0d0e15;
+}
+
+/* ── Hero artwork bleed ──────────────────────────────────────
+   The hero's backdrop (and trailer) continue below the hero box, behind
+   the first rail, and dissolve into the page via a mask: the image itself
+   fades rather than being painted over with a band of background colour.
+   --hero-bleed ≈ one rail (header + 2:3 poster + caption). */
+.dash-root {
+  --hero-bleed: calc(var(--poster-w) * 1.5 + 150px);
+}
+
+.hero-art {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: calc(-1 * var(--hero-bleed));
+  pointer-events: none;
+  transform-origin: 50% 30%;
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    #000 0%,
+    #000 calc(100% - var(--hero-bleed) - 80px),
+    rgba(0, 0, 0, 0.55) calc(100% - var(--hero-bleed) * 0.55),
+    rgba(0, 0, 0, 0.18) calc(100% - var(--hero-bleed) * 0.22),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    #000 0%,
+    #000 calc(100% - var(--hero-bleed) - 80px),
+    rgba(0, 0, 0, 0.55) calc(100% - var(--hero-bleed) * 0.55),
+    rgba(0, 0, 0, 0.18) calc(100% - var(--hero-bleed) * 0.22),
+    transparent 100%
+  );
+}
+
+/* Hero layout pieces (structure in HeroCarousel.tsx). */
+/* Desktop: a tall, cinematic billboard (~82% of the screen) with the first
+   rail peeking at the bottom. Capped at 16:9 of the width, since trailers
+   and backdrops are 16:9: taller would only crop the sides. */
+.hero-section,
+.dash-hero-skel {
+  height: min(82vh, 56.25vw);
+  min-height: 520px;
+}
+
+.hero-art.is-trailer {
+  /* While footage plays, the still (and its bleed under the first rail)
+     steps away so the trailer is the only image, ending at its own edge. */
+  opacity: 0;
+}
+
+.hero-art {
+  transition: opacity 900ms ease;
+}
+
+.hero-art-scrim {
+  position: absolute;
+  inset: 0;
+  /* Header scrim at the top, a dim under the copy and the rail; the
+     layer's mask (not a fill to the page colour) does the fade. */
+  background:
+    linear-gradient(180deg, rgba(5, 5, 7, 0.45) 0%, rgba(5, 5, 7, 0.02) 13%, rgba(5, 5, 7, 0) 28%, rgba(5, 5, 7, 0.32) 46%, rgba(5, 5, 7, 0.55) 62%, rgba(5, 5, 7, 0.62) 100%),
+    linear-gradient(90deg, rgba(5, 5, 7, 0.5) 0%, rgba(5, 5, 7, 0.12) 42%, rgba(5, 5, 7, 0) 62%);
+}
+
+.hero-copy-layer {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  max-width: 760px;
+  padding: 0 var(--rail-x) clamp(44px, 6.5vh, 60px);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.hero-dots {
+  position: absolute;
+  bottom: clamp(16px, 3vh, 24px);
+  left: var(--rail-x);
+  z-index: 10;
+  display: flex;
+  gap: 2px;
+}
+
+/* Desktop: small stop/loading glyph centred above the sound toggle, only
+   while a preview is loading or playing (the copy has no Preview button). */
+.hero-media-play {
+  position: absolute;
+  right: calc(var(--rail-x) + 5px);
+  bottom: calc(clamp(44px, 6.5vh, 60px) + 52px);
+  z-index: 12;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.5);
+  background: rgba(10, 11, 16, 0.45);
+  color: #fff;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.hero-media-play > svg {
+  width: 13px;
+  height: 13px;
+}
+
+.hero-media-play:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: #fff;
+}
+
+@media (min-width: 900px) {
+  .hero-media-play.is-idle {
+    display: none;
+  }
+}
+
+/* Phones: landscape 16:9 media on top (the whole frame of the still and
+   the trailer, uncropped by a portrait box), copy underneath. */
+@media (max-width: 899px) {
+  .hero-section,
+  .dash-hero-skel {
+    --hero-media-h: calc(100vw * 9 / 16);
+    height: calc(var(--hero-media-h) + 232px);
+    min-height: 0;
+  }
+
+  /* Room for the one-time "Autoplay trailers?" prompt. */
+  .hero-section.has-consent {
+    height: calc(var(--hero-media-h) + 278px);
+  }
+
+  .hero-art {
+    bottom: auto;
+    height: var(--hero-media-h);
+    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 74%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000 0%, #000 74%, transparent 100%);
+  }
+
+  .hero-art-scrim {
+    background: linear-gradient(180deg, rgba(5, 5, 7, 0.4) 0%, rgba(5, 5, 7, 0) 26%, rgba(5, 5, 7, 0) 62%, rgba(5, 5, 7, 0.3) 100%);
+  }
+
+  .hero-trailer {
+    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 74%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000 0%, #000 74%, transparent 100%);
+  }
+
+  .hero-trailer::after {
+    background: linear-gradient(180deg, rgba(5, 5, 7, 0.4) 0%, rgba(5, 5, 7, 0) 26%);
+  }
+
+
+  .hero-copy-layer {
+    justify-content: flex-start;
+    padding: calc(var(--hero-media-h) - 6px) var(--rail-x) 0;
+  }
+
+  /* Copy sits below the footage, so it no longer needs to step back. */
+  .hero-copy.is-quiet .hero-why {
+    opacity: 1;
+    max-height: 4.8em;
+    margin-top: 10px;
+  }
+
+  .hero-dots {
+    top: calc(var(--hero-media-h) - 40px);
+    bottom: auto;
+  }
+
+  .hero-media-play,
+  .hero-mute-btn {
+    position: absolute;
+    top: calc(var(--hero-media-h) - 54px);
+    bottom: auto;
+    z-index: 12;
+    width: 40px;
+    height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    border: 1.5px solid rgba(255, 255, 255, 0.55);
+    background: rgba(10, 11, 16, 0.5);
+    color: #fff;
+    cursor: pointer;
+  }
+
+  .hero-media-play {
+    right: var(--rail-x);
+  }
+
+  .hero-media-play > svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .hero-mute-btn {
+    right: calc(var(--rail-x) + 48px);
+  }
+}
+
+/* Trailer is loading: a small ring in place of the play glyph. */
+.hero-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #fff;
+  animation: hero-spin 0.8s linear infinite;
+}
+
+.hero-media-play.is-loading > svg {
+  display: none;
+}
+
+.hero-media-play.is-loading::after {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #fff;
+  animation: hero-spin 0.8s linear infinite;
+}
+
+@keyframes hero-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }

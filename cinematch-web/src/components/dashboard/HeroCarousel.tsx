@@ -22,11 +22,22 @@ const AUTO_PREVIEW_DELAY_MS = 2500;
 /** An auto-started glimpse yields to the next slide after this long. */
 const AUTO_PREVIEW_MAX_MS = 30_000;
 
+type NetInfo = { saveData?: boolean; effectiveType?: string };
+function netInfo(): NetInfo | undefined {
+  if (typeof navigator === "undefined") return undefined;
+  return (navigator as Navigator & { connection?: NetInfo }).connection;
+}
+
+/** Data Saver or 2G: no video at all, not even on request. */
 function prefersSaveData(): boolean {
-  if (typeof navigator === "undefined") return false;
-  const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-  // Data Saver, or a connection too slow for video to be a nice surprise.
-  return !!conn?.saveData || /(^|-)2g$|^3g$/.test(conn?.effectiveType ?? "");
+  const conn = netInfo();
+  return !!conn?.saveData || /(^|-)2g$/.test(conn?.effectiveType ?? "");
+}
+
+/** "3g" is an RTT estimate that browsers often report on decent mobile
+ *  connections: don't autoplay there, but a tap still plays. */
+function slowForAutoplay(): boolean {
+  return netInfo()?.effectiveType === "3g";
 }
 
 /** Responsive TMDB backdrop: w780 for phones, w1280 for desktop. "original"
@@ -105,6 +116,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   // Hover the billboard (or press Preview on touch) and the still comes alive
   // with a muted trailer. Never under reduced motion or Data Saver.
   const [saveData] = useState(prefersSaveData);
+  const [slowNet] = useState(slowForAutoplay);
   const canPreview = !reduceMotion && !saveData;
   const [hoverIntent, setHoverIntent] = useState(false);
   const [manualPreview, setManualPreview] = useState(false);
@@ -121,7 +133,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   // explicit opt-in (ePrivacy Art. 5(3)). Pressing Preview is itself an
   // explicit request and always works.
   const trailerConsent = useTrailerConsent();
-  const autoAllowed = trailerConsent === "granted";
+  const autoAllowed = trailerConsent === "granted" && !slowNet;
   const previewActive =
     canPreview && (manualPreview || (autoAllowed && (hoverIntent || autoIntent))) && !offscreen && !tabHidden;
 
@@ -151,6 +163,22 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   }, []);
 
   const rotationPaused = paused || focusWithin || offscreen || tabHidden || manualPreview || trailerPlaying;
+
+  // The Preview / ▶ control does what it shows. A hover or auto-start that
+  // is still loading isn't "on" from the user's point of view, so pressing
+  // the button then must keep it going, not cancel it (it used to stop the
+  // loading trailer, so previews seemed never to play).
+  const previewOn = manualPreview || trailerPlaying;
+  const previewLoading = previewActive && !trailerPlaying;
+  const togglePreview = useCallback(() => {
+    if (previewOn) {
+      setManualPreview(false);
+      setHoverIntent(false);
+      setAutoIntent(false);
+    } else {
+      setManualPreview(true);
+    }
+  }, [previewOn]);
 
   // Clamp index to valid bounds
   const safeIndex = items.length > 0 ? Math.min(index, items.length - 1) : 0;
@@ -306,6 +334,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   return (
     <section
       ref={sectionRef}
+      className={`hero-section${canPreview && !slowNet && trailerConsent === null ? " has-consent" : ""}`}
       aria-label="Featured"
       aria-roledescription="carousel"
       onFocus={() => setFocusWithin(true)}
@@ -315,16 +344,16 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
       style={{
         position: "relative",
         width: "100%",
-        height: "clamp(460px, 58vh, 640px)",
-        minHeight: 420,
-        overflow: "hidden",
+        // Height lives in CSS (.hero-section): billboard on desktop,
+        // 16:9 media + copy below it on phones.
+        // The artwork bleeds down behind the first rail (.hero-art), so only
+        // the sides are clipped; the rails (z-index 1) paint over it.
+        overflowX: "clip",
+        overflowY: "visible",
+        zIndex: 0,
         touchAction: "pan-y",
         userSelect: "none",
         WebkitUserSelect: "none",
-        WebkitMaskImage:
-          "linear-gradient(180deg, #000 0%, #000 82%, transparent 100%)",
-        maskImage:
-          "linear-gradient(180deg, #000 0%, #000 82%, transparent 100%)",
       }}
       onMouseEnter={handleHeroEnter}
       onMouseLeave={handleHeroLeave}
@@ -340,18 +369,9 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
               priority={safeIndex === 0}
               previewActive={previewActive}
               canPreview={canPreview}
-              askTrailerConsent={canPreview && trailerConsent === null}
-              manualPreview={manualPreview}
+              askTrailerConsent={canPreview && !slowNet && trailerConsent === null}
               trailerPlaying={trailerPlaying}
               muted={muted}
-              onTogglePreview={() => {
-                if (manualPreview || trailerPlaying || hoverIntent) {
-                  setManualPreview(false);
-                  setHoverIntent(false);
-                } else {
-                  setManualPreview(true);
-                }
-              }}
               onPlayingChange={setTrailerPlaying}
               onPreviewUnavailable={handlePreviewUnavailable}
               onPalette={onPalette}
@@ -363,6 +383,32 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
           )}
         </AnimatePresence>
       </div>
+
+      {/* Trailer control. Phones: always on the 16:9 media (no hover there);
+          pressing it is an explicit request, so it works without autoplay
+          consent. Desktop: a small glyph stacked above the sound toggle,
+          shown only while a preview loads or plays, to stop it. */}
+      {canPreview && movie && (
+        <button
+          type="button"
+          className={`hero-media-play${previewLoading ? " is-loading" : ""}${!previewActive && !trailerPlaying ? " is-idle" : ""}`}
+          onClick={togglePreview}
+          aria-label={previewOn ? "Stop trailer preview" : `Play ${movie.title} trailer preview`}
+          aria-pressed={previewOn}
+          aria-busy={previewLoading}
+        >
+          {previewOn && !previewLoading ? (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+              <rect x="6" y="5" width="4" height="14" rx="1" />
+              <rect x="14" y="5" width="4" height="14" rx="1" />
+            </svg>
+          ) : (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+              <polygon points="7 4 20 12 7 20 7 4" />
+            </svg>
+          )}
+        </button>
+      )}
 
       {/* Sound toggle — only while a trailer glimpse is actually playing. */}
       {trailerPlaying && (
@@ -391,18 +437,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
 
       {/* Pagination dots */}
       {items.length > 1 && (
-        <div
-          style={{
-            position: "absolute",
-            bottom: "clamp(16px, 3vh, 24px)",
-            left: "var(--rail-x)",
-            zIndex: 10,
-            display: "flex",
-            gap: 2,
-          }}
-          role="group"
-          aria-label="Featured titles"
-        >
+        <div className="hero-dots" role="group" aria-label="Featured titles">
           {items.map((_, i) => (
             <button
               key={i}
@@ -464,10 +499,8 @@ function HeroSlide({
   previewActive,
   canPreview,
   askTrailerConsent,
-  manualPreview,
   trailerPlaying,
   muted,
-  onTogglePreview,
   onPlayingChange,
   onPreviewUnavailable,
   onPalette,
@@ -483,10 +516,8 @@ function HeroSlide({
   canPreview: boolean;
   /** Not yet asked whether trailers may autoplay: show the one-time prompt. */
   askTrailerConsent: boolean;
-  manualPreview: boolean;
   trailerPlaying: boolean;
   muted: boolean;
-  onTogglePreview: () => void;
   onPlayingChange: (playing: boolean) => void;
   onPreviewUnavailable: () => void;
   onPalette?: (palette: HeroPalette | null) => void;
@@ -540,12 +571,14 @@ function HeroSlide({
       transition={{ duration: 0.6, ease: "easeInOut" }}
       style={{ position: "absolute", inset: 0 }}
     >
-      {/* Background layer with Ken Burns animation */}
+      {/* Background layer with Ken Burns animation. It extends past the
+          hero by --hero-bleed and fades out behind the first rail, so the
+          artwork carries into the page instead of ending in a colour band. */}
       <motion.div
+        className={`hero-art${trailerPlaying ? " is-trailer" : ""}`}
         initial={{ scale: 1.06 }}
         animate={{ scale: 1 }}
         transition={{ duration: 7.5, ease: "easeOut" }}
-        style={{ position: "absolute", inset: "-4% 0" }}
       >
         <img
           src={backdropUrl}
@@ -565,39 +598,24 @@ function HeroSlide({
             ...(!hasRealBackdrop && { filter: "blur(24px) saturate(1.4)", transform: "scale(1.1)" }),
           }}
         />
-        {canPreview && (
-          <HeroTrailer
-            tmdbId={tmdbId}
-            active={previewActive}
-            muted={muted}
-            onPlayingChange={onPlayingChange}
-            onUnavailable={onPreviewUnavailable}
-          />
-        )}
-        <div
-          aria-hidden
-          style={{
-            position: "absolute",
-            inset: 0,
-            background:
-              "linear-gradient(180deg, rgba(5,5,7,0.45) 0%, rgba(5,5,7,0.02) 20%, rgba(5,5,7,0.0) 42%, rgba(5,5,7,0.35) 62%, rgba(5,5,7,0.85) 84%, var(--color-bg) 100%), radial-gradient(ellipse 100% 70% at 50% 30%, transparent 45%, rgba(5,5,7,0.45) 100%)",
-          }}
-        />
+        <div aria-hidden className="hero-art-scrim" />
       </motion.div>
 
+      {/* Trailer: confined to the billboard (16:9 media box on phones) and
+          never bleeds behind the rails; the still's bleed fades while it
+          plays (.hero-art.is-trailer). */}
+      {canPreview && (
+        <HeroTrailer
+          tmdbId={tmdbId}
+          active={previewActive}
+          muted={muted}
+          onPlayingChange={onPlayingChange}
+          onUnavailable={onPreviewUnavailable}
+        />
+      )}
+
       {/* Foreground copy layer */}
-      <div
-        style={{
-          position: "relative",
-          zIndex: 2,
-          height: "100%",
-          padding: "0 var(--rail-x) clamp(44px, 6.5vh, 60px)",
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "flex-end",
-          maxWidth: 760,
-        }}
-      >
+      <div className="hero-copy-layer">
         <motion.div
           className={`hero-copy${trailerPlaying ? " is-quiet" : ""}`}
           initial={{ opacity: 0, y: 14 }}
@@ -714,27 +732,6 @@ function HeroSlide({
                   <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
                 </svg>
                 <span className="hero-btn-label">Watchlist</span>
-              </button>
-            )}
-            {canPreview && (
-              <button
-                type="button"
-                className="btn btn-secondary hero-preview-btn"
-                style={{ minHeight: 44, padding: "0 clamp(12px, 2.5vw, 18px)", whiteSpace: "nowrap" }}
-                onClick={onTogglePreview}
-                aria-pressed={manualPreview || trailerPlaying}
-              >
-                {manualPreview || trailerPlaying ? (
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                    <rect x="6" y="5" width="4" height="14" rx="1" />
-                    <rect x="14" y="5" width="4" height="14" rx="1" />
-                  </svg>
-                ) : (
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                    <polygon points="6 4 20 12 6 20 6 4" />
-                  </svg>
-                )}
-                {manualPreview || trailerPlaying ? "Stop preview" : "Preview"}
               </button>
             )}
             {(onAction || onLike) && (

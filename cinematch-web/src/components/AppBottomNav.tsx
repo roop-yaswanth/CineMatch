@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
 
 import { useMounted } from "@/lib/useMounted";
+import { useVisualViewportPin } from "@/lib/useVisualViewportPin";
 import { useSession } from "@/context/SessionContext";
 import {
   IconHome,
@@ -62,6 +63,9 @@ export default function AppBottomNav() {
 
   const mounted = useMounted();
   const containerRef = useRef<HTMLElement>(null);
+  // Stay on the visible bottom edge even when the visual viewport drifts
+  // (zoom, collapsing browser toolbars) — that's what clipped the bar.
+  const pinRef = useVisualViewportPin<HTMLDivElement>();
   const startPosRef = useRef<{ x: number; y: number } | null>(null);
   const isDraggingRef = useRef(false);
   const justDraggedRef = useRef(false);
@@ -197,6 +201,7 @@ export default function AppBottomNav() {
 
   return (
     <div
+      ref={pinRef}
       className="app-bottom-nav"
       style={{
         position: "fixed",

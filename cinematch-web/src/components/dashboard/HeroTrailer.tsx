@@ -1,13 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchTrailerKey } from "@/lib/api";
 
 const YT_ORIGIN = "https://www.youtube-nocookie.com";
 /** Skip the studio-logo cold open; most trailers hit real footage by ~6s. */
 const START_AT_S = 6;
-/** Give up (and keep the still backdrop) if playback hasn't started by then. */
-const PLAY_TIMEOUT_MS = 7000;
+/** Give up (and keep the still backdrop) if playback hasn't started by then.
+ *  The first preview also downloads YouTube's player (~1 MB), which can take
+ *  well over 7s on mobile networks; the button shows a spinner meanwhile. */
+const PLAY_TIMEOUT_MS = 15000;
+/** YouTube flashes its title bar and a play/pause bezel for the first
+ *  seconds of playback (controls=0 can't turn those off). Keep the still
+ *  up until they have faded, then reveal the footage. */
+const REVEAL_DELAY_MS = 2500;
 /**
  * Preferred quality, best first. YouTube decides the final quality from the
  * player's rendered size (this iframe is laid out at full billboard size, so
@@ -16,6 +22,36 @@ const PLAY_TIMEOUT_MS = 7000;
  * Unknown commands are ignored by the player, so this is safe if it changes.
  */
 const QUALITY_PREFERENCE = ["highres", "hd2160", "hd1440", "hd1080"];
+
+/**
+ * YouTube picks the stream from the player's size in *device* pixels
+ * (layout width × devicePixelRatio): a 393px phone player got 720p even
+ * though 4K existed. So the iframe is laid out big enough for at least
+ * 1920 device px — more when the box really has more (retina desktop →
+ * 1440p, 4K screens → 2160p), never past 3840 — and scaled back down to
+ * cover the box. Same look, sharpest stream that the screen can show.
+ */
+const MIN_DEVICE_W = 1920;
+const MAX_DEVICE_W = 3840;
+/** Over-scale to crop YouTube's title bar and corner logo. Phones show
+ *  the full 16:9 frame, so the chrome sits closer to the edges there. */
+const CROP_DESKTOP = 1.18;
+const CROP_PHONE = 1.25;
+
+function frameStyle(box: { w: number; h: number }): React.CSSProperties | undefined {
+  if (!box.w || !box.h) return undefined;
+  const coverW = Math.max(box.w, (box.h * 16) / 9);
+  const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+  const deviceW = Math.min(MAX_DEVICE_W, Math.max(MIN_DEVICE_W, coverW * dpr));
+  const layoutW = Math.round(deviceW / dpr);
+  const crop = typeof window !== "undefined" && window.matchMedia("(max-width: 899px)").matches ? CROP_PHONE : CROP_DESKTOP;
+  const scale = (coverW * crop) / layoutW;
+  return {
+    width: layoutW,
+    height: Math.round((layoutW * 9) / 16),
+    transform: `translate(-50%, -50%) scale(${scale.toFixed(4)})`,
+  };
+}
 
 interface Props {
   tmdbId: number;
@@ -43,6 +79,17 @@ export default function HeroTrailer({ tmdbId, active, muted, onPlayingChange, on
   const [failed, setFailed] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const playingRef = useRef(false);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  // Track the trailer box so the oversized player keeps covering it.
+  const boxRef = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      setBox((b) => (Math.abs(b.w - width) < 1 && Math.abs(b.h - height) < 1 ? b : { w: width, h: height }));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // Resolve the trailer key as soon as a preview is wanted (cached per id).
   useEffect(() => {
@@ -88,14 +135,15 @@ export default function HeroTrailer({ tmdbId, active, muted, onPlayingChange, on
           : data.event === "infoDelivery" && data.info && typeof data.info === "object"
             ? (data.info as { playerState?: number }).playerState
             : undefined;
-      if (state === 1) {
-        if (!playingRef.current) requestHighQuality();
+      if (state === 1 && !playingRef.current) {
+        requestHighQuality();
         playingRef.current = true;
-        setPlaying(true);
+        revealTimer = setTimeout(() => setPlaying(true), REVEAL_DELAY_MS);
       }
       if (state === 0) setFailed(true); // ended → back to the still
       if (data.event === "onError") setFailed(true);
     };
+    let revealTimer: ReturnType<typeof setTimeout> | undefined;
     window.addEventListener("message", onMessage);
     const timeout = setTimeout(() => {
       if (!playingRef.current) setFailed(true);
@@ -103,6 +151,7 @@ export default function HeroTrailer({ tmdbId, active, muted, onPlayingChange, on
     return () => {
       window.removeEventListener("message", onMessage);
       clearTimeout(timeout);
+      clearTimeout(revealTimer);
       playingRef.current = false;
       setPlaying(false);
     };
@@ -128,9 +177,10 @@ export default function HeroTrailer({ tmdbId, active, muted, onPlayingChange, on
     `&rel=0&modestbranding=1&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1&start=${START_AT_S}`;
 
   return (
-    <div className={`hero-trailer${playing ? " is-playing" : ""}`} aria-hidden>
+    <div ref={boxRef} className={`hero-trailer${playing ? " is-playing" : ""}`} aria-hidden>
       <iframe
         ref={frameRef}
+        style={frameStyle(box)}
         src={src}
         title="Trailer preview"
         tabIndex={-1}
