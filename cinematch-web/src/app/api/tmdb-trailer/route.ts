@@ -76,11 +76,24 @@ const TITLE_LANG_PATTERNS: Array<{ pattern: RegExp; lang: string }> = [
 ];
 
 
-function sniffLang(video: RawVideo): string {
+const ENGLISH_HINT = /\b(english|dub|dubbed)\b/i;
+
+/**
+ * Effective language of a video: a language named in its title wins (TMDB
+ * tags are often wrong, e.g. Salaar's dubs are all "en"). For a non-English
+ * title, an "en" tag with nothing in the title saying English/dub is the
+ * original audio — Baahubali 2's Telugu trailer is tagged "en", and
+ * "[Subtitled]" US trailers of Korean films carry the Korean audio.
+ */
+function sniffLang(video: RawVideo, original: string | null): string {
   for (const { pattern, lang } of TITLE_LANG_PATTERNS) {
     if (pattern.test(video.name)) return lang;
   }
-  return video.iso_639_1 ?? "null";
+  const tag = video.iso_639_1 ?? "null";
+  if (original && original !== "en" && (tag === "en" || tag === "null") && !ENGLISH_HINT.test(video.name)) {
+    return original;
+  }
+  return tag;
 }
 
 // Rank (lower is better):
@@ -127,17 +140,19 @@ export type TrailerResponse = {
 };
 
 // TMDB only honours the FIRST FIVE codes in include_video_language (a longer
-// list silently drops the rest: Japanese/Korean/Spanish… trailers never
-// arrived). So the list is built per title: its own language, English and
-// untagged ("null") first, then regional dub languages, fetched five at a
-// time in parallel and merged.
-const INDIAN_LANGS = ["te", "hi", "ta", "ml", "kn"];
+// list silently drops the rest). So the list is built per title — its own
+// language, English and untagged first, then Indian dubs and major world
+// languages — and fetched five at a time in parallel, then merged.
+const DUB_LANGS = ["hi", "te", "ta", "ml", "kn", "es", "fr", "ja", "ko", "zh", "de", "it", "pt", "ar", "ru"];
 const LANG_CHUNK = 5;
+/** Keep the player readable: at most this many languages, and per language
+ *  up to 3 trailers — or, only when it has no trailer, up to 3 teasers. */
+const MAX_LANGS = 8;
+const PER_LANG = 3;
 
 function videoLanguages(original: string | null): string[] {
   const orig = original && /^[a-z]{2}$/.test(original) ? original : null;
-  const list = [orig, "en", "null", ...(orig && INDIAN_LANGS.includes(orig) ? INDIAN_LANGS : [])];
-  return [...new Set(list.filter((l): l is string => !!l))];
+  return [...new Set([orig, "en", "null", ...DUB_LANGS].filter((l): l is string => !!l))];
 }
 
 const EMPTY: TrailerResponse = { key: null, languages: [], videos: [] };
@@ -149,10 +164,11 @@ export async function GET(req: NextRequest): Promise<NextResponse<TrailerRespons
 
   const get = (url: string) => fetch(url, { headers: TMDB_HEADERS, next: { revalidate: 86400 } });
 
+  let original: string | null = null;
   const tryFetch = async (kind: "movie" | "tv"): Promise<RawVideo[] | null> => {
     const details = await get(`https://api.themoviedb.org/3/${kind}/${tmdbId}?language=en-US`);
     if (!details.ok) return null;
-    const original = ((await details.json()) as { original_language?: string }).original_language ?? null;
+    original = ((await details.json()) as { original_language?: string }).original_language ?? null;
     const langs = videoLanguages(original);
     const chunks: string[][] = [];
     for (let i = 0; i < langs.length; i += LANG_CHUNK) chunks.push(langs.slice(i, i + LANG_CHUNK));
@@ -179,41 +195,54 @@ export async function GET(req: NextRequest): Promise<NextResponse<TrailerRespons
       (v) => v.site === "YouTube" && ["Trailer", "Teaser"].includes(v.type)
     );
 
-    // Group by effective language:
-    // 1. Try iso_639_1 tag from TMDB
-    // 2. Fall back to title-sniffing for mistagged videos (e.g. Salaar tags all as "en")
+    // Group by effective language (title hints, then corrected TMDB tag).
     const byLang: Record<string, RawVideo[]> = {};
     for (const v of trailerResults) {
-      const lang = sniffLang(v);
+      const lang = sniffLang(v, original);
       (byLang[lang] ??= []).push(v);
     }
-    for (const list of Object.values(byLang)) list.sort((a, b) => rankVideo(a) - rankVideo(b));
 
-    const langOrder = Object.keys(byLang).sort((a, b) => rankVideo(byLang[a][0]) - rankVideo(byLang[b][0]));
+    // Per language: its trailers, or — only if it has none — its teasers;
+    // best first (HD, official), at most PER_LANG.
+    const picks: Record<string, RawVideo[]> = {};
+    for (const [lang, list] of Object.entries(byLang)) {
+      const trailers = list.filter((v) => v.type === "Trailer");
+      const chosen = (trailers.length ? trailers : list.filter((v) => v.type === "Teaser"))
+        .sort((a, b) => rankVideo(a) - rankVideo(b))
+        .slice(0, PER_LANG);
+      if (chosen.length) picks[lang] = chosen;
+    }
+
+    // Original language first, then English, then the rest by quality.
+    const langOrder = Object.keys(picks)
+      .sort((a, b) => {
+        const pa = a === original ? 0 : a === "en" ? 1 : 2;
+        const pb = b === original ? 0 : b === "en" ? 1 : 2;
+        return pa - pb || rankVideo(picks[a][0]) - rankVideo(picks[b][0]);
+      })
+      .slice(0, MAX_LANGS);
     const labelOf = (lang: string) => LANG_LABELS[lang] ?? (lang === "null" ? "Other" : lang.toUpperCase());
 
     const languages: TrailerLanguage[] = langOrder.map((lang) => ({
       lang,
       label: labelOf(lang),
-      key: byLang[lang][0].key,
+      key: picks[lang][0].key,
     }));
 
-    const videos: TrailerVideo[] = langOrder.flatMap((lang) => {
-      const counts: Record<string, number> = {};
-      return byLang[lang].map((v) => {
-        counts[v.type] = (counts[v.type] ?? 0) + 1;
-        return {
-          key: v.key,
-          lang,
-          langLabel: labelOf(lang),
-          label: `${v.type} ${counts[v.type]}`,
-          name: v.name,
-          size: v.size ?? null,
-        };
-      });
-    });
+    const videos: TrailerVideo[] = langOrder.flatMap((lang) =>
+      picks[lang].map((v, i) => ({
+        key: v.key,
+        lang,
+        langLabel: labelOf(lang),
+        label: `${v.type} ${i + 1}`,
+        name: v.name,
+        size: v.size ?? null,
+      }))
+    );
 
-    const key = languages[0]?.key ?? null;
+    // The single best video overall (HD first) — what hero previews play.
+    const best = langOrder.map((l) => picks[l][0]).sort((a, b) => rankVideo(a) - rankVideo(b))[0];
+    const key = best?.key ?? null;
     return NextResponse.json({ key, languages, videos });
   } catch {
     return NextResponse.json(EMPTY);

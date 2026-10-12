@@ -445,7 +445,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
         setTrailerLanguages(langs);
         setTrailerVideos(d.videos ?? []);
         setTrailerFetched(true);
-        const preferred = defaultTrailer(langs, d.videos ?? [], movie?.original_language);
+        const preferred = defaultTrailer(langs, d.videos ?? [], movie?.original_language, d.key);
         const key = preferred?.key ?? d.key ?? null;
         setTrailerKey(key);
         setSelectedTrailerLang(key);
@@ -1588,12 +1588,14 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
 export function defaultTrailer<T extends { lang: string; key: string }>(
   languages: T[],
   videos: TrailerVideo[],
-  original?: string | null
+  original?: string | null,
+  bestKey?: string | null
 ): T | undefined {
   const own = languages.find((l) => l.lang === original);
   const ownSize = own ? videos.find((v) => v.key === own.key)?.size ?? null : null;
   if (own && (ownSize == null || ownSize >= 720)) return own;
-  return languages[0] ?? own;
+  const bestLang = videos.find((v) => v.key === bestKey)?.lang;
+  return languages.find((l) => l.lang === bestLang) ?? languages[0] ?? own;
 }
 
 /* ── Fullscreen Trailer Overlay ──────────────────────

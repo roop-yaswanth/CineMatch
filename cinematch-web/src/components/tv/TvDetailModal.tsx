@@ -346,7 +346,7 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
       .then((r) => r.json())
       .then((d: { key: string | null; languages?: TrailerLang[]; videos?: TrailerVideo[] }) => {
         const languages = d.languages ?? [];
-        const preferred = defaultTrailer(languages, d.videos ?? [], show?.original_language);
+        const preferred = defaultTrailer(languages, d.videos ?? [], show?.original_language, d.key);
         const key = preferred?.key ?? d.key ?? null;
         setTrailer({ forId: id, loading: false, languages, videos: d.videos ?? [], key });
         if (key && languages.length <= 1) setPlayerKey(key);
