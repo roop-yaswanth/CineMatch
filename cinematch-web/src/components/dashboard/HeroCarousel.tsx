@@ -40,11 +40,16 @@ function slowForAutoplay(): boolean {
   return netInfo()?.effectiveType === "3g";
 }
 
-/** Responsive TMDB backdrop: w780 for phones, w1280 for desktop. "original"
- *  (often 3840px, several MB) was previously the LCP image on every load. */
+/** Responsive TMDB backdrop: w780 for phones, w1280 for tablets, up to original 4K (3840w) for desktop/retina. */
 function backdropSrcSet(src: string | null): string | undefined {
-  if (!src || !src.includes("/t/p/w1280/")) return undefined;
-  return `${src.replace("/t/p/w1280/", "/t/p/w780/")} 780w, ${src} 1280w`;
+  if (!src) return undefined;
+  if (src.includes("/t/p/original/")) {
+    return `${src.replace("/t/p/original/", "/t/p/w780/")} 780w, ${src.replace("/t/p/original/", "/t/p/w1280/")} 1280w, ${src} 3840w`;
+  }
+  if (src.includes("/t/p/w1280/")) {
+    return `${src.replace("/t/p/w1280/", "/t/p/w780/")} 780w, ${src} 1280w, ${src.replace("/t/p/w1280/", "/t/p/original/")} 3840w`;
+  }
+  return undefined;
 }
 
 function formatRuntime(minutes?: number | string | null): string {
@@ -222,7 +227,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   const nextBackdrop = useBackdrop(
     nextMovie?.backdrop_path,
     nextMovie ? recommendationId(nextMovie) : 0,
-    "w1280",
+    "original",
     !!nextMovie && !rotationPaused
   );
   useEffect(() => {
@@ -527,8 +532,8 @@ function HeroSlide({
   onAction?: (m: Recommendation, action: "dislike" | "like" | "love" | "watchlist") => void;
 }) {
   const tmdbId = recommendationId(movie);
-  const backdrop = useBackdrop(movie.backdrop_path, tmdbId, "w1280");
-  const poster = usePoster(movie.poster_path, tmdbId, "w780", movie.original_language);
+  const backdrop = useBackdrop(movie.backdrop_path, tmdbId, "original");
+  const poster = usePoster(movie.poster_path, tmdbId, "original", movie.original_language);
   const liveLogo = useTitleLogo(tmdbId);
 
   const backdropUrl = backdrop.src || poster;
