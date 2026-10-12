@@ -363,7 +363,10 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
       className={`hero-section${canPreview && trailerConsent === null ? " has-consent" : ""}`}
       aria-label="Featured"
       aria-roledescription="carousel"
-      onFocus={() => setFocusWithin(true)}
+      // Pause for keyboard focus only (WCAG 2.2.2). A mouse click on a dot
+      // also focuses it, and that focus outlived the hover, so rotation
+      // stayed paused after the pointer left.
+      onFocus={(e) => setFocusWithin(e.target instanceof Element && e.target.matches(":focus-visible"))}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusWithin(false);
       }}

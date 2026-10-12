@@ -103,8 +103,17 @@ export function DesktopNavTabs({ onPreferences, onWatchlist, variant = "default"
       placedRef.current = true;
     };
     place();
-    // Tab widths change when web fonts load or the window resizes.
-    const ro = new ResizeObserver(() => {
+    // Tab widths change when web fonts load or the window resizes: re-place
+    // without animating. A ResizeObserver also fires once right after
+    // observe(); that call is not a resize, and handling it snapped the pill
+    // mid-glide, so no switch ever animated. Only real size changes count.
+    let last: number | null = null;
+    const ro = new ResizeObserver(([entry]) => {
+      const w = entry.contentRect.width;
+      const initial = last === null;
+      const same = last !== null && Math.abs(w - last) < 0.5;
+      last = w;
+      if (initial || same) return;
       const prev = placedRef.current;
       placedRef.current = false;
       place();
