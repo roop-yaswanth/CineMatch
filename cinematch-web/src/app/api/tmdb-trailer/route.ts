@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { parseTmdbId } from "@/lib/tmdb-server";
 
 const TMDB_BEARER = process.env.TMDB_BEARER_TOKEN || "";
 const TMDB_HEADERS = {
@@ -14,6 +15,8 @@ type RawVideo = {
   name: string;
   official?: boolean;
   published_at?: string;
+  /** Max resolution TMDB recorded for the upload: 360, 480, 720, 1080… */
+  size?: number;
 };
 
 // Human-readable language labels for trailer language pills
@@ -80,13 +83,24 @@ function sniffLang(video: RawVideo): string {
   return video.iso_639_1 ?? "null";
 }
 
-// Rank: Official Trailer > Trailer > Official Teaser > Teaser > rest
+// Rank (lower is better):
+//  1. HD uploads (720p+) first. Old titles often list a 360p "Original
+//     Theatrical Trailer" next to 1080p re-uploads; the hero preview and the
+//     player looked pixelated when the low-res one won.
+//  2. Official Trailer > Trailer > Official Teaser > Teaser > rest.
+//  3. Higher resolution, then a title that says "Official".
 function rankVideo(v: RawVideo): number {
-  if (v.official && v.type === "Trailer") return 0;
-  if (v.type === "Trailer")              return 1;
-  if (v.official && v.type === "Teaser") return 2;
-  if (v.type === "Teaser")               return 3;
-  return 4;
+  const size = v.size ?? 0;
+  const hd = size >= 720 ? 0 : 1;
+  const type =
+    v.official && v.type === "Trailer" ? 0
+      : v.type === "Trailer" ? 1
+        : v.official && v.type === "Teaser" ? 2
+          : v.type === "Teaser" ? 3
+            : 4;
+  const res = size >= 2160 ? 0 : size >= 1440 ? 1 : size >= 1080 ? 2 : size >= 720 ? 3 : size >= 480 ? 4 : 5;
+  const named = /\bofficial\b/i.test(v.name) ? 0 : 1;
+  return hd * 1000 + type * 100 + res * 10 + named;
 }
 
 function bestKeyForLang(videos: RawVideo[]): string | null {
@@ -103,7 +117,7 @@ export type TrailerResponse  = { key: string | null; languages: TrailerLanguage[
 const ALL_LANGS = "en,te,hi,ta,ml,kn,bn,ko,ja,es,fr,de,it,pt,zh,ar,ru,id,tr,pl,sv,nl,null";
 
 export async function GET(req: NextRequest): Promise<NextResponse<TrailerResponse>> {
-  const tmdbId = req.nextUrl.searchParams.get("id");
+  const tmdbId = parseTmdbId(req.nextUrl.searchParams.get("id"));
   if (!tmdbId) return NextResponse.json({ key: null, languages: [] }, { status: 400 });
   if (!TMDB_BEARER) return NextResponse.json({ key: null, languages: [] });
 
@@ -118,7 +132,10 @@ export async function GET(req: NextRequest): Promise<NextResponse<TrailerRespons
   };
 
   try {
-    const results = (await tryFetch("movie")) ?? (await tryFetch("tv")) ?? [];
+    // kind=tv asks for the show only: TMDB ids are per type, so a show and a
+    // movie can share a number. Without it, keep the movie-then-tv guess.
+    const tvOnly = req.nextUrl.searchParams.get("kind") === "tv";
+    const results = (tvOnly ? await tryFetch("tv") : (await tryFetch("movie")) ?? (await tryFetch("tv"))) ?? [];
 
     // Only Trailer/Teaser types — skip Clips, Featurettes, etc.
     const trailerResults = results.filter(

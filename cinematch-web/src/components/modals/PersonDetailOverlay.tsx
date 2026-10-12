@@ -7,14 +7,17 @@ import { apiPerson, type PersonDetail, type PersonCredit } from "@/lib/api";
 import { PersonContent } from "@/components/PersonProfileContent";
 import BackButton from "@/components/ui/BackButton";
 import type { DetailMovie } from "@/components/modals/MovieDetailModal";
+import { openShowOrTmdb } from "@/lib/tv";
 
 interface PersonDetailOverlayProps {
   personId: number;
   onClose: () => void;
   onSelectMovie?: (movie: DetailMovie) => void;
+  /** Stacking level; raised when opened from the in-app show page. */
+  zIndex?: number;
 }
 
-export function PersonDetailOverlay({ personId, onClose, onSelectMovie }: PersonDetailOverlayProps) {
+export function PersonDetailOverlay({ personId, onClose, onSelectMovie, zIndex = 1100 }: PersonDetailOverlayProps) {
   // Tag the fetched result with the personId it was fetched for. `loading`
   // and the displayed `data` are derived without a second setState-in-effect.
   const [result, setResult] = useState<{ forId: number; data: PersonDetail | null } | null>(null);
@@ -56,8 +59,8 @@ export function PersonDetailOverlay({ personId, onClose, onSelectMovie }: Person
         vote_average: c.vote_average,
         overview: c.overview,
       });
-    } else {
-      window.open(`https://www.themoviedb.org/tv/${c.tmdb_id}`, "_blank", "noopener,noreferrer");
+    } else if (c.media_type === "tv") {
+      openShowOrTmdb({ id: c.tmdb_id, name: c.title, poster_path: c.poster_path, year: c.year });
     }
   };
 
@@ -83,7 +86,7 @@ export function PersonDetailOverlay({ personId, onClose, onSelectMovie }: Person
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 1100, // above the movie modal (which sits around 100–200)
+        zIndex, // above the modal it was opened from
         background: "var(--color-bg, #08080c)",
         overflowY: "auto",
         display: "flex",

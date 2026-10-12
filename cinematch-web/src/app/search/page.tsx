@@ -13,6 +13,7 @@ import type { DetailMovie } from "@/components/modals/MovieDetailModal";
 import { useSession } from "@/context/SessionContext";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { useMovieActions } from "@/hooks/useMovieActions";
+import { showLinkProps } from "@/lib/tv";
 
 const MovieDetailModal = dynamic(() => import("@/components/modals/MovieDetailModal"), { ssr: false });
 import {
@@ -467,7 +468,7 @@ function TopResultsRow({
         }
         if (it.media_type === "tv") {
           return (
-            <a key={`top-t-${it.tmdb_id}`} href={`https://www.themoviedb.org/tv/${it.tmdb_id}`} target="_blank" rel="noopener noreferrer" style={cardBase}>
+            <a key={`top-t-${it.tmdb_id}`} {...showLinkProps({ id: it.tmdb_id, name: it.name, poster_path: it.poster_path, year: it.year })} style={cardBase}>
               <div style={posterBase}>
                 {it.poster_path && <img src={posterUrl(it.poster_path, "w342")} alt={it.name} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />}
                 {chip("TV")}
@@ -606,16 +607,15 @@ function MovieGrid({ movies, onSelect, query }: { movies: MultiSearchMovie[]; on
   );
 }
 
-/* ─── TV grid (TMDB only — open TMDB page in new tab) ─── */
+/* ─── TV grid (TMDB page in a new tab, or the in-app show page when
+   "Open shows in CineMatch" is on — see lib/tv) ─── */
 function TvGrid({ items, query }: { items: MultiSearchTv[]; query: string }) {
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: "20px 14px" }}>
       {items.map((t) => (
         <a
           key={t.tmdb_id}
-          href={`https://www.themoviedb.org/tv/${t.tmdb_id}`}
-          target="_blank"
-          rel="noopener noreferrer"
+          {...showLinkProps({ id: t.tmdb_id, name: t.name, poster_path: t.poster_path, year: t.year })}
           style={{ textDecoration: "none", color: "inherit", display: "flex", flexDirection: "column" }}
         >
           <div style={{ position: "relative", width: "100%", aspectRatio: "2 / 3", borderRadius: "14px", overflow: "hidden", background: "var(--color-surface)" }}>

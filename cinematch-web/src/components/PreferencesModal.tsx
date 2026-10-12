@@ -6,6 +6,7 @@ import { Button } from "@/design-system/components/Button";
 import { REGION_OPTIONS, AGE_GROUP_OPTIONS } from "@/lib/api";
 import { LANGUAGES, GENRES } from "@/lib/preferences";
 import PrivacyControls from "@/components/PrivacyControls";
+import { setShowsInApp, useShowsInApp } from "@/lib/tv";
 
 interface Preferences {
   languages: string[];
@@ -99,6 +100,13 @@ export default function PreferencesModal({ preferences, onUpdate, onClose, mode 
 
         {mode === "recommendations" && (
           <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <h3 className="h-eyebrow" style={{ margin: 0 }}>Display</h3>
+            <ShowsInAppSwitch />
+          </section>
+        )}
+
+        {mode === "recommendations" && (
+          <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <h3 className="h-eyebrow" style={{ margin: 0 }}>Privacy &amp; data</h3>
             <PrivacyControls />
           </section>
@@ -160,5 +168,34 @@ function Pill({ label, active, onClick }: { label: string; active: boolean; onCl
     >
       {label}
     </button>
+  );
+}
+
+/** Shows (series, anime, cartoons) open here with seasons and episodes,
+ *  or on TMDB in a new tab. Per device; applies on the next click. */
+function ShowsInAppSwitch() {
+  const on = useShowsInApp();
+  return (
+    <div className="privacy-controls">
+      <div className="privacy-row">
+        <div className="privacy-row-text">
+          <p className="privacy-row-title">Open TV shows in CineMatch</p>
+          <p className="privacy-row-desc">
+            See series, anime and cartoons here, with every season and episode, instead of
+            opening TMDB in a new tab.
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label="Open TV shows in CineMatch"
+          className={`privacy-switch${on ? " is-on" : ""}`}
+          onClick={() => setShowsInApp(!on)}
+        >
+          <span aria-hidden="true" />
+        </button>
+      </div>
+    </div>
   );
 }

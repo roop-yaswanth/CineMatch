@@ -12,8 +12,20 @@ const START_AT_S = 6;
 const PLAY_TIMEOUT_MS = 15000;
 /** YouTube flashes its title bar and a play/pause bezel for the first
  *  seconds of playback (controls=0 can't turn those off). Keep the still
- *  up until they have faded, then reveal the footage. */
+ *  up until they have faded, then reveal the footage. A player that was
+ *  primed (already played, then paused) resumes without that chrome. */
 const REVEAL_DELAY_MS = 2500;
+const REVEAL_RESUME_MS = 500;
+/** Never show footage below 720p: YouTube starts streams low and steps up,
+ *  so the still stays until the stream is HD, or this long has passed. */
+const HD_LEVELS = new Set(["hd720", "hd1080", "hd1440", "hd2160", "highres"]);
+const HD_WAIT_MAX_MS = 6000;
+/** Priming: a hidden muted run until the stream reaches HD (or this cap),
+ *  then pause at the start of the footage, buffered and ready. */
+const PRIME_MAX_MS = 6000;
+/** A warm player that never starts (blocked, offline) stops holding up
+ *  the next slide's priming after this long. */
+const PRIME_GIVE_UP_MS = 15000;
 /**
  * Preferred quality, best first. YouTube decides the final quality from the
  * player's rendered size (this iframe is laid out at full billboard size, so
@@ -55,43 +67,48 @@ function frameStyle(box: { w: number; h: number }): React.CSSProperties | undefi
 
 interface Props {
   tmdbId: number;
-  /** True while the user wants a preview (hover intent / Preview button). */
+  /** True while the user wants a preview (hover intent / ▶ button). */
   active: boolean;
-  /** Load the player now, paused and hidden, so `active` starts it at
-   *  once. Only once trailers are allowed (the iframe talks to YouTube). */
+  /** Load and prime the player now (muted, hidden), so `active` starts HD
+   *  footage at once. Only once trailers are allowed (it talks to YouTube). */
   warm?: boolean;
   muted: boolean;
   /** Reports real playback state so the slide can fade its copy. */
   onPlayingChange: (playing: boolean) => void;
   /** No trailer, embed blocked, autoplay refused, or it ended. */
   onUnavailable?: () => void;
+  /** Priming finished (or gave up): the carousel warms the next slide. */
+  onPrimed?: () => void;
 }
 
-/** If a warmed player never answers the API handshake, reload it with
- *  plain autoplay after this long so the preview still starts. */
-const HANDSHAKE_FALLBACK_MS = 4000;
-
 /**
- * Muted, chrome-less YouTube trailer laid over the billboard backdrop.
+ * Muted, chrome-less YouTube trailer for one hero slide.
  *
- * The player is loaded paused (autoplay=0) as soon as it is warm or wanted,
- * and started/paused with IFrame API commands, so a hover only has to press
- * play: the ~1 MB player download already happened in the background. The
- * iframe stays invisible until the player itself reports PLAYING, so the
- * user never sees a black box, spinner or YouTube branding — the still
- * backdrop simply comes alive. Unavailable/blocked videos, timeouts and the
- * end of the trailer all fall back to the still image.
+ * The embed autoplays muted (the one start browsers reliably allow; a
+ * scripted playVideo() on a never-played player was refused on some setups,
+ * so previews never started). While only warm, it plays hidden until the
+ * stream steps up to HD, then pauses at the start of the footage: a primed,
+ * buffered player. Hover / ▶ resumes it; leaving pauses it again.
+ *
+ * The iframe stays invisible until the player reports PLAYING at HD, so the
+ * user never sees a black box, spinner, low-res frames or YouTube chrome.
  */
-export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPlayingChange, onUnavailable }: Props) {
+export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPlayingChange, onUnavailable, onPrimed }: Props) {
   const [videoKey, setVideoKey] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
-  const [forceAutoplay, setForceAutoplay] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const playingRef = useRef(false);
+  const playingRef = useRef(false); // player state is PLAYING
+  const shownRef = useRef(false); // footage revealed
+  const primedRef = useRef(false);
+  const wasActiveRef = useRef(false);
+  const qualityRef = useRef<string>("unknown");
   const activeRef = useRef(active);
   const mutedRef = useRef(muted);
+  const onPrimedRef = useRef(onPrimed);
+  /** Reveal entry point from the message effect (needs its timers). */
+  const revealRef = useRef<(() => void) | null>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   // Track the trailer box so the oversized player keeps covering it.
   const boxRef = useCallback((el: HTMLDivElement | null) => {
@@ -107,7 +124,8 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
   useEffect(() => {
     activeRef.current = active;
     mutedRef.current = muted;
-  }, [active, muted]);
+    onPrimedRef.current = onPrimed;
+  }, [active, muted, onPrimed]);
 
   const wanted = active || warm;
 
@@ -125,11 +143,13 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
 
   const mounted = wanted && !!videoKey && !failed;
 
-  // Let the billboard drop its "previewing" state instead of showing a
-  // "Stop preview" button for a video that will never appear.
   useEffect(() => {
     if (active && failed) onUnavailable?.();
   }, [active, failed, onUnavailable]);
+  // A slide with no trailer must not hold up priming the others.
+  useEffect(() => {
+    if (failed) onPrimedRef.current?.();
+  }, [failed]);
 
   const post = useCallback((func: string, args: unknown[] = []) => {
     frameRef.current?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), YT_ORIGIN);
@@ -142,6 +162,32 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
     if (!mounted) return;
     let answered = false;
     let revealTimer: ReturnType<typeof setTimeout> | undefined;
+    let primeTimer: ReturnType<typeof setTimeout> | undefined;
+    let playStartedAt = 0;
+    const isHd = () => HD_LEVELS.has(qualityRef.current);
+
+    const finishPrime = () => {
+      clearTimeout(primeTimer);
+      if (primedRef.current || activeRef.current) return;
+      primedRef.current = true;
+      post("pauseVideo");
+      post("seekTo", [START_AT_S, true]);
+      onPrimedRef.current?.();
+    };
+    // Reveal once the stream is HD (or it has had its chance to get there).
+    const tryReveal = (delay: number) => {
+      clearTimeout(revealTimer);
+      revealTimer = setTimeout(function check() {
+        if (!playingRef.current || !activeRef.current) return;
+        if (isHd() || performance.now() - playStartedAt > HD_WAIT_MAX_MS) {
+          shownRef.current = true;
+          setPlaying(true);
+        } else {
+          revealTimer = setTimeout(check, 250);
+        }
+      }, delay);
+    };
+
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== YT_ORIGIN || e.source !== frameRef.current?.contentWindow) return;
       let data: { event?: string; info?: unknown } | null = null;
@@ -152,31 +198,46 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
       }
       if (!data) return;
       answered = true;
+      const info = data.info && typeof data.info === "object" ? (data.info as { playerState?: number; playbackQuality?: string }) : null;
       if (data.event === "onReady" || data.event === "initialDelivery") setReady(true);
-      const state =
-        data.event === "onStateChange"
-          ? data.info
-          : data.event === "infoDelivery" && data.info && typeof data.info === "object"
-            ? (data.info as { playerState?: number }).playerState
-            : undefined;
+      if (info?.playbackQuality) qualityRef.current = info.playbackQuality;
+      if (data.event === "onPlaybackQualityChange" && typeof data.info === "string") qualityRef.current = data.info;
+      const state = data.event === "onStateChange" ? data.info : info?.playerState;
+
       if (state === 1 && !playingRef.current) {
-        if (!activeRef.current) {
-          post("pauseVideo"); // stopped while it was starting
-          return;
-        }
+        playingRef.current = true;
+        playStartedAt = performance.now();
         post("setPlaybackQualityRange", [QUALITY_PREFERENCE[QUALITY_PREFERENCE.length - 1], QUALITY_PREFERENCE[0]]);
         post("setPlaybackQuality", [QUALITY_PREFERENCE[QUALITY_PREFERENCE.length - 1]]);
-        playingRef.current = true;
-        clearTimeout(revealTimer);
-        revealTimer = setTimeout(() => setPlaying(true), REVEAL_DELAY_MS);
+        if (activeRef.current) {
+          tryReveal(primedRef.current ? REVEAL_RESUME_MS : REVEAL_DELAY_MS);
+        } else if (!primedRef.current) {
+          // Priming run: pause once HD, or at the cap.
+          primeTimer = setTimeout(function check() {
+            if (isHd() || performance.now() - playStartedAt > PRIME_MAX_MS) finishPrime();
+            else primeTimer = setTimeout(check, 250);
+          }, 400);
+        } else {
+          post("pauseVideo");
+        }
       }
-      if (state === 2) {
-        playingRef.current = false;
-        clearTimeout(revealTimer);
-        setPlaying(false);
+      if (state === 2 || state === 3) {
+        if (state === 2) {
+          playingRef.current = false;
+          clearTimeout(revealTimer);
+          shownRef.current = false;
+          setPlaying(false);
+        }
       }
       if (state === 0) setFailed(true); // ended → back to the still
       if (data.event === "onError") setFailed(true);
+    };
+    // Hovered while a hidden priming run is already playing: no new PLAYING
+    // event will come, so reveal from here once YouTube's chrome has faded.
+    revealRef.current = () => {
+      if (!playingRef.current || shownRef.current) return;
+      const elapsed = performance.now() - playStartedAt;
+      tryReveal(Math.max(0, REVEAL_DELAY_MS - elapsed));
     };
     window.addEventListener("message", onMessage);
     let tries = 0;
@@ -190,40 +251,49 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
         YT_ORIGIN
       );
     }, 250);
+    const giveUp = setTimeout(() => {
+      if (!primedRef.current && !activeRef.current) onPrimedRef.current?.();
+    }, PRIME_GIVE_UP_MS);
     return () => {
       window.removeEventListener("message", onMessage);
+      revealRef.current = null;
       clearInterval(hello);
       clearTimeout(revealTimer);
+      clearTimeout(primeTimer);
+      clearTimeout(giveUp);
       playingRef.current = false;
+      shownRef.current = false;
+      primedRef.current = false;
+      wasActiveRef.current = false;
       setPlaying(false);
       setReady(false);
     };
-  }, [mounted, forceAutoplay, tmdbId, post]);
+  }, [mounted, tmdbId, post]);
 
-  // Start / stop with the user's intent. Play is always muted first
-  // (browsers allow muted autoplay); the sound toggle unmutes after.
+  // Start / stop with the user's intent. Always muted first (browsers allow
+  // muted playback); the sound toggle unmutes after.
   useEffect(() => {
     if (!mounted) return;
     if (!active) {
-      // Hidden at once (is-playing needs `active`); the PAUSED event resets
-      // the reveal so the next start waits out YouTube's title bar again.
-      if (ready) post("pauseVideo");
+      // Hidden at once (is-playing needs `active`). A player that has been
+      // watched or primed goes back to waiting, paused and buffered; one
+      // still on its first hidden priming run keeps priming.
+      if (ready && (primedRef.current || shownRef.current || wasActiveRef.current)) {
+        post("pauseVideo");
+        primedRef.current = true;
+      }
       return;
     }
+    wasActiveRef.current = true;
     if (ready) {
       if (mutedRef.current) post("mute");
       post("playVideo");
     }
-    const fallback = setTimeout(() => {
-      if (!playingRef.current && !ready) setForceAutoplay(true);
-    }, HANDSHAKE_FALLBACK_MS);
+    revealRef.current?.();
     const timeout = setTimeout(() => {
-      if (!playingRef.current) setFailed(true);
+      if (!shownRef.current && !playingRef.current) setFailed(true);
     }, PLAY_TIMEOUT_MS);
-    return () => {
-      clearTimeout(fallback);
-      clearTimeout(timeout);
-    };
+    return () => clearTimeout(timeout);
   }, [active, ready, mounted, post]);
 
   useEffect(() => {
@@ -239,7 +309,7 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
   if (!mounted) return null;
 
   const src =
-    `${YT_ORIGIN}/embed/${videoKey}?autoplay=${forceAutoplay ? 1 : 0}&mute=1&controls=0&playsinline=1` +
+    `${YT_ORIGIN}/embed/${videoKey}?autoplay=1&mute=1&controls=0&playsinline=1` +
     `&rel=0&modestbranding=1&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1&start=${START_AT_S}`;
 
   return (

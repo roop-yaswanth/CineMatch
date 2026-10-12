@@ -454,11 +454,14 @@ export function buildShelves(
       .slice(0, 2)
       .map((m) => ({ ...m, kicker: "Trending now" }));
 
-    // 3 personal picks from the acclaimed pool
+    // 3 personal picks, rotated every 12h through the user's top 9 matches
+    // (all strong picks), so returning users see a fresh billboard while the
+    // first slide stays made for them.
     const trendingIds = new Set(trendingPicks.map((m) => Number(recommendationId(m))));
-    const personalPicks = acclaimedPool
-      .filter((m) => !trendingIds.has(Number(recommendationId(m))))
-      .slice(0, 3);
+    const personalPicks = epochShuffle(
+      acclaimedPool.filter((m) => !trendingIds.has(Number(recommendationId(m)))).slice(0, 9),
+      trendingEpoch + 1
+    ).slice(0, 3);
 
     // Interleave personal, trending, personal, trending, … — the first
     // billboard (the LCP and the first impression) is always made for this

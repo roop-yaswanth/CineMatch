@@ -12,6 +12,7 @@ import type { DetailMovie } from "@/components/modals/MovieDetailModal";
 
 const MovieDetailModal = dynamic(() => import("@/components/modals/MovieDetailModal"), { ssr: false });
 import { useSession } from "@/context/SessionContext";
+import { openShowOrTmdb } from "@/lib/tv";
 import {
   apiPerson,
   apiRecommendationAction,
@@ -103,8 +104,8 @@ export default function PersonPage() {
         vote_average: c.vote_average,
         overview: c.overview,
       });
-    } else {
-      window.open(`https://www.themoviedb.org/tv/${c.tmdb_id}`, "_blank", "noopener,noreferrer");
+    } else if (c.media_type === "tv") {
+      openShowOrTmdb({ id: c.tmdb_id, name: c.title, poster_path: c.poster_path, year: c.year });
     }
   };
 

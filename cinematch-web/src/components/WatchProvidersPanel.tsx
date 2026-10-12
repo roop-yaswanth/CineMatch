@@ -7,6 +7,8 @@ import type { CountryProviders, WatchProvider, WatchProvidersResponse } from "@/
 
 interface Props {
   tmdbId: number;
+  /** TMDB ids are per type: a show and a movie can share a number. */
+  kind?: "movie" | "tv";
   defaultCountry?: string; // ISO 3166-1 alpha-2, e.g. "US", "IN"
   movieTitle?: string;     // Used to build a JustWatch deep-link slug
 }
@@ -229,31 +231,34 @@ function ProviderRow({ title, providers, link }: { title: string; providers?: Wa
   );
 }
 
-const watchProvidersCache = new Map<number, WatchProvidersResponse>();
-const watchProvidersInFlight = new Map<number, Promise<WatchProvidersResponse>>();
+const watchProvidersCache = new Map<string, WatchProvidersResponse>();
+const watchProvidersInFlight = new Map<string, Promise<WatchProvidersResponse>>();
 
-export async function fetchWatchProviders(tmdbId: number): Promise<WatchProvidersResponse> {
-  if (watchProvidersCache.has(tmdbId)) {
-    return watchProvidersCache.get(tmdbId)!;
+const providersKey = (tmdbId: number, kind: "movie" | "tv") => `${kind}:${tmdbId}`;
+
+export async function fetchWatchProviders(tmdbId: number, kind: "movie" | "tv" = "movie"): Promise<WatchProvidersResponse> {
+  const key = providersKey(tmdbId, kind);
+  if (watchProvidersCache.has(key)) {
+    return watchProvidersCache.get(key)!;
   }
-  if (watchProvidersInFlight.has(tmdbId)) {
-    return watchProvidersInFlight.get(tmdbId)!;
+  if (watchProvidersInFlight.has(key)) {
+    return watchProvidersInFlight.get(key)!;
   }
-  const promise = fetch(`/api/tmdb-watch-providers?id=${tmdbId}`)
+  const promise = fetch(`/api/tmdb-watch-providers?id=${tmdbId}${kind === "tv" ? "&kind=tv" : ""}`)
     .then((r) => {
       if (!r.ok) throw new Error("Failed to fetch watch providers");
       return r.json();
     })
     .then((d: WatchProvidersResponse) => {
-      watchProvidersCache.set(tmdbId, d);
-      watchProvidersInFlight.delete(tmdbId);
+      watchProvidersCache.set(key, d);
+      watchProvidersInFlight.delete(key);
       return d;
     })
     .catch((err) => {
-      watchProvidersInFlight.delete(tmdbId);
+      watchProvidersInFlight.delete(key);
       throw err;
     });
-  watchProvidersInFlight.set(tmdbId, promise);
+  watchProvidersInFlight.set(key, promise);
   return promise;
 }
 
@@ -268,8 +273,8 @@ const panelCardStyle: React.CSSProperties = {
   WebkitBackdropFilter: "blur(18px) saturate(1.4)",
 };
 
-export default function WatchProvidersPanel({ tmdbId, defaultCountry }: Props) {
-  const cached = watchProvidersCache.get(tmdbId);
+export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCountry }: Props) {
+  const cached = watchProvidersCache.get(providersKey(tmdbId, kind));
   const [data, setData] = useState<WatchProvidersResponse | null>(cached ?? null);
   const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState<string | null>(null);
@@ -317,7 +322,7 @@ export default function WatchProvidersPanel({ tmdbId, defaultCountry }: Props) {
 
   useEffect(() => {
     if (!tmdbId) return;
-    const cachedData = watchProvidersCache.get(tmdbId);
+    const cachedData = watchProvidersCache.get(providersKey(tmdbId, kind));
     if (cachedData) {
       /* eslint-disable react-hooks/set-state-in-effect */
       setData(cachedData);
@@ -333,7 +338,7 @@ export default function WatchProvidersPanel({ tmdbId, defaultCountry }: Props) {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    fetchWatchProviders(tmdbId)
+    fetchWatchProviders(tmdbId, kind)
       .then((d: WatchProvidersResponse) => {
         if (cancelled) return;
         setData(d);
@@ -352,7 +357,7 @@ export default function WatchProvidersPanel({ tmdbId, defaultCountry }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [tmdbId, defaultCountry, country]);
+  }, [tmdbId, kind, defaultCountry, country]);
 
   const availableCountries = useMemo(() => {
     if (!data) return [] as string[];

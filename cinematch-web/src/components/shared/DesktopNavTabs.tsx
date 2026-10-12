@@ -24,6 +24,15 @@ type TabKey = "dashboard" | "explore" | "watchlist" | "preferences";
 const PILL_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 const PILL_MS = 340;
 
+/**
+ * Where the pill was when the previous page's header unmounted (possibly
+ * mid-glide). Every page mounts its own header, so without this the new
+ * one placed the pill instantly and desktop tab switches never showed the
+ * slide. The new header starts from here and finishes the glide.
+ */
+let handoff: { x: number; y: number; w: number; h: number; at: number } | null = null;
+const HANDOFF_MAX_MS = 2000;
+
 export function DesktopNavTabs({ onPreferences, onWatchlist, variant = "default" }: Props) {
   const router = useRouter();
   const { openPreferences, isPreferencesOpen } = useSession();
@@ -69,8 +78,21 @@ export function DesktopNavTabs({ onPreferences, onWatchlist, variant = "default"
         pill.style.opacity = "0";
         return;
       }
-      const animate =
-        placedRef.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // First placement on a freshly mounted header: continue from where
+      // the last page's pill was, if that was a moment ago.
+      const from = !placedRef.current && handoff && performance.now() - handoff.at < HANDOFF_MAX_MS ? handoff : null;
+      handoff = null;
+      if (from && !reduce) {
+        pill.style.transition = "none";
+        pill.style.opacity = "1";
+        pill.style.width = `${from.w}px`;
+        pill.style.height = `${from.h}px`;
+        pill.style.transform = `translate3d(${from.x}px, ${from.y}px, 0)`;
+        void pill.offsetWidth; // commit the start position before animating
+        placedRef.current = true;
+      }
+      const animate = placedRef.current && !reduce;
       pill.style.transition = animate
         ? `transform ${PILL_MS}ms ${PILL_EASE}, width ${PILL_MS}ms ${PILL_EASE}, opacity 150ms ease`
         : "none";
@@ -91,6 +113,18 @@ export function DesktopNavTabs({ onPreferences, onWatchlist, variant = "default"
     ro.observe(nav);
     return () => ro.disconnect();
   }, [capsule, indicatorKey]);
+
+  // Leaving the page: remember the pill's live position for the next header.
+  useLayoutEffect(() => {
+    const pill = pillRef.current;
+    return () => {
+      if (!pill || pill.style.opacity === "0") return;
+      const m = new DOMMatrixReadOnly(getComputedStyle(pill).transform);
+      const r = pill.getBoundingClientRect();
+      if (!r.width) return;
+      handoff = { x: m.m41, y: m.m42, w: r.width, h: r.height, at: performance.now() };
+    };
+  }, []);
 
   return (
     <nav

@@ -1013,11 +1013,18 @@ export async function apiTrendingHero(
     const data = await res.json();
     return {
       results: (data.results ?? []) as Recommendation[],
-      epoch: typeof data.epoch === "number" ? data.epoch : 0,
+      epoch: heroEpochNow(),
     };
   } catch {
-    return { results: [], epoch: 0 };
+    return { results: [], epoch: heroEpochNow() };
   }
+}
+
+/** The hero's 12-hour rotation window, from this device's clock. The
+ *  server's epoch rode along with a response the edge may cache (it could
+ *  lag a whole window), so the trending slots changed late. */
+function heroEpochNow(): number {
+  return Math.floor(Date.now() / (12 * 3600 * 1000));
 }
 
 export interface CastMember {

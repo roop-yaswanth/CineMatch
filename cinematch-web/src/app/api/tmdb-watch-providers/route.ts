@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { parseTmdbId } from "@/lib/tmdb-server";
 
 const TMDB_BEARER = process.env.TMDB_BEARER_TOKEN || "";
 const TMDB_HEADERS = {
@@ -28,7 +29,7 @@ export type WatchProvidersResponse = {
 };
 
 export async function GET(req: NextRequest): Promise<NextResponse<WatchProvidersResponse>> {
-  const tmdbId = req.nextUrl.searchParams.get("id");
+  const tmdbId = parseTmdbId(req.nextUrl.searchParams.get("id"));
   if (!tmdbId) {
     return NextResponse.json({ id: 0, results: {} }, { status: 400 });
   }
@@ -48,7 +49,10 @@ export async function GET(req: NextRequest): Promise<NextResponse<WatchProviders
   };
 
   try {
-    const data = (await tryFetch("movie")) ?? (await tryFetch("tv")) ?? {
+    // kind=tv asks for the show only: TMDB ids are per type, so a show and a
+    // movie can share a number. Without it, keep the movie-then-tv guess.
+    const tvOnly = req.nextUrl.searchParams.get("kind") === "tv";
+    const data = (tvOnly ? await tryFetch("tv") : (await tryFetch("movie")) ?? (await tryFetch("tv"))) ?? {
       id: Number(tmdbId) || 0,
       results: {},
     };

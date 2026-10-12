@@ -5,6 +5,7 @@ import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { SessionProvider } from "@/context/SessionContext";
 import AppBottomNav from "@/components/AppBottomNav";
+import ShowViewer from "@/components/tv/ShowViewer";
 import AppFooter from "@/components/AppFooter";
 import RouteTransition from "@/components/ui/RouteTransition";
 import ToastHost from "@/components/ui/Toast";
@@ -142,6 +143,7 @@ export default function RootLayout({
             <AppBottomNav />
           </Suspense>
           <ToastHost />
+          <ShowViewer />
         </SessionProvider>
         <Analytics />
         <SpeedInsights />

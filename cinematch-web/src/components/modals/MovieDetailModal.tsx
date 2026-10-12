@@ -44,9 +44,11 @@ interface Props {
   onMovieSelect?: (movie: DetailMovie) => void;
   sessionId?: string | null;
   userRegion?: string | null;
+  /** Stacking base (default 100); its person/trailer overlays sit above it. */
+  zIndex?: number;
 }
 
-export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onMovieSelect, sessionId, userRegion }: Props) {
+export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onMovieSelect, sessionId, userRegion, zIndex = 100 }: Props) {
   const [showWatchProviders, setShowWatchProviders] = useState(false);
   const [successAction, setSuccessAction] = useState<string | null>(null);
   const [userRating, setUserRating] = useState<"love" | "like" | "dislike" | null>(null);
@@ -1101,7 +1103,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <div style={{ position: "fixed", inset: 0, zIndex: 100, display: "flex", alignItems: isMobile ? "flex-start" : "center", justifyContent: "center" }}>
+        <div style={{ position: "fixed", inset: 0, zIndex, display: "flex", alignItems: isMobile ? "flex-start" : "center", justifyContent: "center" }}>
 
           {/* Fullscreen trailer overlay */}
           <AnimatePresence>
@@ -1113,6 +1115,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                 selectedLanguage={selectedTrailerLang}
                 onSelectLanguage={(k) => setSelectedTrailerLang(k)}
                 onClose={() => setShowTrailerPlayer(false)}
+                zIndex={zIndex + 100}
               />
             )}
           </AnimatePresence>
@@ -1558,6 +1561,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
               {activePersonId && (
                 <PersonDetailOverlay
                   personId={activePersonId}
+                  zIndex={zIndex + 1000}
                   onClose={() => setActivePersonId(null)}
                   onSelectMovie={(m) => {
                     setActivePersonId(null);
@@ -1585,6 +1589,7 @@ export function TrailerOverlay({
   selectedLanguage,
   onSelectLanguage,
   onClose,
+  zIndex = 200,
 }: {
   videoKey: string;
   title: string;
@@ -1592,6 +1597,7 @@ export function TrailerOverlay({
   selectedLanguage?: string | null;
   onSelectLanguage?: (key: string) => void;
   onClose: () => void;
+  zIndex?: number;
 }) {
   // ESC key closes
   useEffect(() => {
@@ -1618,7 +1624,7 @@ export function TrailerOverlay({
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 200,
+        zIndex,
         background: "rgba(0,0,0,0.96)",
         display: "flex",
         flexDirection: "column",

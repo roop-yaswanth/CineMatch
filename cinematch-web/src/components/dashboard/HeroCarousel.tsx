@@ -135,9 +135,9 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   // Wi-Fi, so previews silently never started for those people.)
   const trailerConsent = useTrailerConsent();
   const autoAllowed = trailerConsent === "granted";
-  // With consent, the showing slide's player loads in the background
-  // (paused, hidden) so hover/auto-start plays almost at once.
-  const warmTrailer = canPreview && autoAllowed && !tabHidden;
+  // With consent, the slides' players load and prime in the background
+  // (see the trailer pool below) so hover/auto-start plays HD at once.
+  const warmTrailer = canPreview && autoAllowed;
   const previewActive =
     canPreview && (manualPreview || (autoAllowed && (hoverIntent || autoIntent))) && !offscreen && !tabHidden;
 
@@ -262,6 +262,30 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
     img.src = nextBackdrop.src;
   }, [nextBackdrop.src, rotationPaused]);
 
+  // ── Trailer pool ──
+  // One primed player per slide, kept across rotation, warmed one at a
+  // time starting with the showing slide and then the ones coming next.
+  // Phones keep two (showing + next): each player costs memory.
+  const [primedIds, setPrimedIds] = useState<ReadonlySet<number>>(() => new Set());
+  const markPrimed = useCallback((id: number) => {
+    setPrimedIds((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+  }, []);
+  const poolIds = useMemo(() => {
+    if (!canPreview || items.length === 0) return [] as number[];
+    const ids = items.map((m) => Number(recommendationId(m)));
+    if (!warmTrailer) return previewActive ? [ids[safeIndex]] : [];
+    const order = ids.map((_, k) => ids[(safeIndex + k) % ids.length]);
+    const limit = isTouch ? Math.min(2, order.length) : order.length;
+    const out: number[] = [];
+    for (let k = 0; k < limit; k++) {
+      out.push(order[k]);
+      if (!primedIds.has(order[k])) break; // next one waits its turn
+    }
+    return out;
+  }, [canPreview, items, warmTrailer, previewActive, safeIndex, isTouch, primedIds]);
+  const currentId = movie ? Number(recommendationId(movie)) : 0;
+  const noop = useCallback(() => {}, []);
+
   const goTo = useCallback(
     (targetIndex: number) => {
       wasInteractedRef.current = true;
@@ -366,20 +390,28 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
           the compositor in step with the scroll. The old rAF version lagged
           a frame behind and made the hero shudder while scrolling. */}
       <div className="hero-parallax">
+        {/* Trailer pool, under the slides: a slide's still fades out while
+            its footage plays (.hero-art.is-trailer), revealing it here. */}
+        {poolIds.map((id) => (
+          <HeroTrailer
+            key={id}
+            tmdbId={id}
+            active={id === currentId && previewActive}
+            warm={warmTrailer}
+            muted={muted}
+            onPlayingChange={id === currentId ? setTrailerPlaying : noop}
+            onUnavailable={id === currentId ? handlePreviewUnavailable : undefined}
+            onPrimed={() => markPrimed(id)}
+          />
+        ))}
         <AnimatePresence mode="popLayout">
           {movie && (
             <HeroSlide
               key={recommendationId(movie)}
               movie={movie}
               priority={safeIndex === 0}
-              previewActive={previewActive}
-              warmTrailer={warmTrailer}
-              canPreview={canPreview}
               askTrailerConsent={canPreview && trailerConsent === null}
               trailerPlaying={trailerPlaying}
-              muted={muted}
-              onPlayingChange={setTrailerPlaying}
-              onPreviewUnavailable={handlePreviewUnavailable}
               onPalette={onPalette}
               onOpenDetail={onOpenDetail}
               onWatchlist={handleWatchlistInternal}
@@ -502,14 +534,8 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
 function HeroSlide({
   movie,
   priority,
-  previewActive,
-  warmTrailer,
-  canPreview,
   askTrailerConsent,
   trailerPlaying,
-  muted,
-  onPlayingChange,
-  onPreviewUnavailable,
   onPalette,
   onOpenDetail,
   onWatchlist,
@@ -519,15 +545,9 @@ function HeroSlide({
   movie: Recommendation;
   /** First slide is the LCP element: fetch it at high priority. */
   priority: boolean;
-  previewActive: boolean;
-  warmTrailer: boolean;
-  canPreview: boolean;
   /** Not yet asked whether trailers may autoplay: show the one-time prompt. */
   askTrailerConsent: boolean;
   trailerPlaying: boolean;
-  muted: boolean;
-  onPlayingChange: (playing: boolean) => void;
-  onPreviewUnavailable: () => void;
   onPalette?: (palette: HeroPalette | null) => void;
   onOpenDetail: (m: Recommendation) => void;
   onWatchlist?: (m: Recommendation) => void;
@@ -609,19 +629,6 @@ function HeroSlide({
         <div aria-hidden className="hero-art-scrim" />
       </motion.div>
 
-      {/* Trailer: confined to the billboard (16:9 media box on phones) and
-          never bleeds behind the rails; the still's bleed fades while it
-          plays (.hero-art.is-trailer). */}
-      {canPreview && (
-        <HeroTrailer
-          tmdbId={tmdbId}
-          active={previewActive}
-          warm={warmTrailer}
-          muted={muted}
-          onPlayingChange={onPlayingChange}
-          onUnavailable={onPreviewUnavailable}
-        />
-      )}
 
       {/* Foreground copy layer */}
       <div className="hero-copy-layer">

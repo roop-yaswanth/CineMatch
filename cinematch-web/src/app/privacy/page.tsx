@@ -114,7 +114,8 @@ export default function PrivacyPage() {
         <li>
           <strong>Local storage</strong>: a copy of your session and recommendations so
           pages open instantly, your recent searches, your display name and photo, your
-          age-screen result, and your trailer-autoplay choice.
+          age-screen result, your trailer-autoplay choice, and display settings such as
+          whether TV shows open in CineMatch.
         </li>
       </ul>
       <p>

@@ -156,34 +156,25 @@ export function IconHelp({ size = 16, ...props }: IconProps) {
 
 // ── Brand ────────────────────────────────────────────────────────────────────
 
-export function IconCineMatch({ size = 20, ...props }: IconProps) {
+/**
+ * The 3D brand mark (same artwork as the app icon, public/icon-1024.png),
+ * background cut out so it sits on any surface. Decorative: callers pair it
+ * with the "CineMatch" wordmark or an aria-label.
+ */
+export function IconCineMatch({ size = 20, style }: { size?: number; style?: React.CSSProperties }) {
   return (
-    <svg
+    <img
+      src="/logo-mark-96.webp"
+      srcSet="/logo-mark-96.webp 96w, /logo-mark-192.webp 192w"
+      sizes={`${size}px`}
       width={size}
       height={size}
-      viewBox="0 0 1024 1024"
-      fill="none"
+      alt=""
       aria-hidden="true"
-      {...props}
-    >
-      <defs>
-        <linearGradient id="cmIconGrad" x1="180" y1="120" x2="860" y2="940" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#ff4f3a" />
-          <stop offset="100%" stopColor="#ff1f2f" />
-        </linearGradient>
-      </defs>
-      <path
-        d="M 800 250 A 330 330 0 1 0 800 774"
-        fill="none"
-        stroke="url(#cmIconGrad)"
-        strokeWidth="118"
-        strokeLinecap="round"
-      />
-      <path
-        d="M 462 334 L 462 690 C 462 704 478 712 491 704 L 777 540 C 789 533 789 516 777 510 L 491 320 C 478 313 462 321 462 334 Z"
-        fill="#ffffff"
-      />
-    </svg>
+      decoding="async"
+      draggable={false}
+      style={{ display: "block", flex: "none", ...style }}
+    />
   );
 }
 
