@@ -5,7 +5,7 @@ import Link from "next/link";
 
 import { DesktopNavTabs } from "@/components/MobileMenu";
 import { IconCineMatch } from "@/components/shared/icons";
-import { useHideOnScroll, useScrollProgressBar, useScrolledPast } from "@/hooks/usePageShell";
+import { useScrollProgressBar, useScrolledPast } from "@/hooks/usePageShell";
 
 interface Props {
   onPreferences: () => void;
@@ -16,19 +16,18 @@ interface Props {
 
 /**
  * Sticky dashboard header. Owns every scroll subscription itself so that
- * scrolling re-renders this bar (and only on hide/show or frosted-state
- * changes) instead of the entire dashboard tree beneath it.
+ * scrolling re-renders this bar (and only on frosted-state changes) instead of the entire dashboard tree beneath it.
  */
 function DashTopbarInner({ onPreferences, onWatchlist, onSearch, accountMenu }: Props) {
-  const headerHidden = useHideOnScroll(60);
   const scrolled = useScrolledPast(2);
   const progressRef = useRef<HTMLDivElement>(null);
   useScrollProgressBar(progressRef);
 
   return (
     <header
+      // Always on screen (it used to slide away on scroll, which also hid
+      // the tabs the first-run tour points at if you scrolled right away).
       className={`dash-topbar dash-topbar--floating${scrolled ? " is-scrolled" : ""}`}
-      style={{ transform: headerHidden ? "translateY(-110%)" : "translateY(0)" }}
     >
       <div ref={progressRef} className="dash-topbar-progress" aria-hidden />
       <div className="dash-topbar-inner">

@@ -2,7 +2,8 @@
  * Reaction burst: the tapped emoji springs out of its button and floats up,
  * with a few small sparks. Pure DOM + Web Animations — no React state, so it
  * costs nothing to the tree and keeps flying even after the card it came
- * from is removed from the rail.
+ * from is removed from the rail. It sits above everything (hover cards,
+ * modals) so it's never painted underneath the surface that was tapped.
  */
 
 export type BurstAction = "dislike" | "like" | "love" | "watchlist";
@@ -30,19 +31,30 @@ function spawn(glyph: string, x: number, y: number, size: number): HTMLSpanEleme
   el.textContent = glyph;
   el.setAttribute("aria-hidden", "true");
   el.style.cssText =
-    `position:fixed;left:${x}px;top:${y}px;z-index:2000;pointer-events:none;` +
+    `position:fixed;left:${x}px;top:${y}px;z-index:2147483647;pointer-events:none;` +
     `font-size:${size}px;line-height:1;transform:translate(-50%,-50%);will-change:transform,opacity;`;
   document.body.appendChild(el);
   return el;
 }
 
 export function emojiBurst(origin: Element, action: BurstAction): void {
-  if (typeof window === "undefined") return;
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (typeof window === "undefined" || typeof Element.prototype.animate !== "function") return;
 
   const r = origin.getBoundingClientRect();
   const x = r.left + r.width / 2;
   const y = r.top + r.height / 2;
+
+  // Reduced motion (an OS setting many people have on) still gets the
+  // feedback, just without movement: the emoji fades in above the button
+  // and out again. It used to show nothing at all.
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const still = spawn(GLYPH[action], x, y - 34, 26);
+    removeWhenDone(still.animate(
+      [{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }],
+      { duration: 900, easing: "ease-out" }
+    ), still);
+    return;
+  }
 
   // Main glyph: pop, then drift up with a slight sway and fade.
   const main = spawn(GLYPH[action], x, y, 26);

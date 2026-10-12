@@ -1,8 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { motion, useReducedMotion } from "framer-motion";
 import { useSession } from "@/context/SessionContext";
 import {
   IconHome,
@@ -20,14 +19,15 @@ interface Props {
 
 type TabKey = "dashboard" | "explore" | "watchlist" | "preferences";
 
-/** Spring for the sliding indicator: quick, with a hint of settle. */
-const PILL_SPRING = { type: "spring", stiffness: 520, damping: 40, mass: 0.9 } as const;
+/** The indicator glides with a CSS transition (compositor-driven), so a
+ *  heavy page mounting mid-glide can't stall it the way a JS spring did. */
+const PILL_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+const PILL_MS = 340;
 
 export function DesktopNavTabs({ onPreferences, onWatchlist, variant = "default" }: Props) {
   const router = useRouter();
   const { openPreferences, isPreferencesOpen } = useSession();
   const pathname = usePathname() ?? "/";
-  const reduceMotion = useReducedMotion();
   const capsule = variant === "capsule";
 
   const isDashboardActive = pathname.startsWith("/dashboard");
@@ -51,26 +51,62 @@ export function DesktopNavTabs({ onPreferences, onWatchlist, variant = "default"
   const indicatorKey = pressed && pressed.from === routeKey ? pressed.key : routeKey;
   const press = (key: TabKey) => setPressed({ key, from: routeKey });
 
-  const pill = (key: TabKey) =>
-    capsule && indicatorKey === key ? (
-      <motion.span
-        layoutId="nav-capsule-indicator"
-        className="nav-capsule-indicator"
-        transition={reduceMotion ? { duration: 0 } : PILL_SPRING}
-        aria-hidden="true"
-      />
-    ) : null;
+  // One indicator per nav, positioned over the active tab. Every page
+  // mounts its own header, so the first placement is instant (the previous
+  // page already glided it there); later changes on this page animate.
+  const navRef = useRef<HTMLElement>(null);
+  const pillRef = useRef<HTMLSpanElement>(null);
+  const placedRef = useRef(false);
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const pill = pillRef.current;
+    if (!capsule || !nav || !pill) return;
+    const place = () => {
+      const tab = indicatorKey
+        ? nav.querySelector<HTMLElement>(`[data-tab="${indicatorKey}"]`)
+        : null;
+      if (!tab) {
+        pill.style.opacity = "0";
+        return;
+      }
+      const animate =
+        placedRef.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      pill.style.transition = animate
+        ? `transform ${PILL_MS}ms ${PILL_EASE}, width ${PILL_MS}ms ${PILL_EASE}, opacity 150ms ease`
+        : "none";
+      pill.style.opacity = "1";
+      pill.style.width = `${tab.offsetWidth}px`;
+      pill.style.height = `${tab.offsetHeight}px`;
+      pill.style.transform = `translate3d(${tab.offsetLeft}px, ${tab.offsetTop}px, 0)`;
+      placedRef.current = true;
+    };
+    place();
+    // Tab widths change when web fonts load or the window resizes.
+    const ro = new ResizeObserver(() => {
+      const prev = placedRef.current;
+      placedRef.current = false;
+      place();
+      placedRef.current = prev;
+    });
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, [capsule, indicatorKey]);
 
   return (
-    <nav className={`desktop-center-nav${capsule ? " nav-capsule" : ""}`} aria-label="Primary Navigation">
+    <nav
+      ref={navRef}
+      className={`desktop-center-nav${capsule ? " nav-capsule" : ""}`}
+      aria-label="Primary Navigation"
+    >
+      {capsule && <span ref={pillRef} className="nav-capsule-indicator" aria-hidden="true" />}
       <button
         type="button"
         data-tour="nav-dashboard"
+        data-tab="dashboard"
         className={`desktop-center-tab ${isDashboardActive ? "active" : ""}`}
         onClick={() => { press("dashboard"); router.push("/dashboard"); }}
         aria-current={isDashboardActive ? "page" : undefined}
       >
-        {pill("dashboard")}
         <span className="desktop-tab-icon" aria-hidden="true">
           <IconHome size={14} />
         </span>
@@ -80,11 +116,11 @@ export function DesktopNavTabs({ onPreferences, onWatchlist, variant = "default"
       <button
         type="button"
         data-tour="nav-explore"
+        data-tab="explore"
         className={`desktop-center-tab ${isExploreActive ? "active" : ""}`}
         onClick={() => { press("explore"); router.push("/explore"); }}
         aria-current={isExploreActive ? "page" : undefined}
       >
-        {pill("explore")}
         <span className="desktop-tab-icon" aria-hidden="true">
           <IconCompass size={14} />
         </span>
@@ -94,6 +130,7 @@ export function DesktopNavTabs({ onPreferences, onWatchlist, variant = "default"
       <button
         type="button"
         data-tour="nav-watchlist"
+        data-tab="watchlist"
         className={`desktop-center-tab ${isWatchlistActive ? "active" : ""}`}
         onClick={() => {
           press("watchlist");
@@ -102,7 +139,6 @@ export function DesktopNavTabs({ onPreferences, onWatchlist, variant = "default"
         }}
         aria-current={isWatchlistActive ? "page" : undefined}
       >
-        {pill("watchlist")}
         <span className="desktop-tab-icon" aria-hidden="true">
           <IconBookmark size={14} />
         </span>
@@ -112,13 +148,13 @@ export function DesktopNavTabs({ onPreferences, onWatchlist, variant = "default"
       <button
         type="button"
         data-tour="nav-preferences"
+        data-tab="preferences"
         className={`desktop-center-tab ${isPreferencesActive ? "active" : ""}`}
         onClick={() => {
           if (onPreferences) onPreferences();
           else openPreferences();
         }}
       >
-        {pill("preferences")}
         <span className="desktop-tab-icon" aria-hidden="true">
           <IconSettings size={14} />
         </span>

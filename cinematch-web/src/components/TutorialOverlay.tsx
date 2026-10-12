@@ -161,9 +161,17 @@ export default function TutorialOverlay({ isOpen, onClose, markSeenOnClose = tru
     if (!isOpen) return;
     const raf = requestAnimationFrame(measure);
     const t = setTimeout(measure, 60);
+    // Again once a scroll that started just before the tour has settled.
+    const late = setTimeout(measure, 400);
+    const vv = window.visualViewport;
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, { passive: true });
-    return () => { cancelAnimationFrame(raf); clearTimeout(t); window.removeEventListener("resize", measure); window.removeEventListener("scroll", measure); };
+    vv?.addEventListener("resize", measure);
+    return () => {
+      cancelAnimationFrame(raf); clearTimeout(t); clearTimeout(late);
+      window.removeEventListener("resize", measure); window.removeEventListener("scroll", measure);
+      vv?.removeEventListener("resize", measure);
+    };
   }, [isOpen, stepIndex, measure]);
 
   useEffect(() => {

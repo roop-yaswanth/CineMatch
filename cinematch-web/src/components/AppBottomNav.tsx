@@ -8,7 +8,6 @@
 import Link from "next/link";
 import { usePathname, useSearchParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useCallback } from "react";
-import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
 
 import { useMounted } from "@/lib/useMounted";
 import { useVisualViewportPin } from "@/lib/useVisualViewportPin";
@@ -63,8 +62,7 @@ export default function AppBottomNav() {
 
   const mounted = useMounted();
   const containerRef = useRef<HTMLElement>(null);
-  // Stay on the visible bottom edge even when the visual viewport drifts
-  // (zoom, collapsing browser toolbars) — that's what clipped the bar.
+  // Stay on the visible bottom edge while the page is pinch-zoomed.
   const pinRef = useVisualViewportPin<HTMLDivElement>();
   const startPosRef = useRef<{ x: number; y: number } | null>(null);
   const isDraggingRef = useRef(false);
@@ -75,28 +73,31 @@ export default function AppBottomNav() {
   const displayedActiveId = (optimisticId && optimisticId !== activeId) ? optimisticId : activeId;
   const activeIndex = Math.max(0, NAV_ITEMS.findIndex((item) => item.id === displayedActiveId));
 
-  const rawPos = useMotionValue(activeIndex);
-  const springPos = useSpring(rawPos, {
-    stiffness: 440,
-    damping: 32,
-    mass: 0.45,
-  });
+  // The bubble glides with a CSS transition, which the compositor runs even
+  // while the next page is mounting (a JS spring froze mid-way there, so
+  // Watchlist → Home looked like it stuck and then jumped). While a finger
+  // scrubs, it follows directly with no transition.
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const moveBubble = useCallback((pos: number, animate: boolean) => {
+    const el = bubbleRef.current;
+    if (!el) return;
+    el.style.transition = animate ? "transform 360ms cubic-bezier(0.32, 0.72, 0, 1)" : "none";
+    el.style.transform = `translate3d(${pos * 100}%, 0, 0)`;
+  }, []);
 
   const [scrubIndex, setScrubIndex] = useState<number>(activeIndex);
 
   useEffect(() => {
     if (!isDraggingRef.current) {
-      rawPos.set(activeIndex);
+      moveBubble(activeIndex, true);
       setScrubIndex(activeIndex);
     }
-  }, [activeIndex, rawPos]);
+  }, [activeIndex, moveBubble]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setOptimisticId(null);
   }, [pathname, filterParam]);
-
-  const bubbleX = useTransform(springPos, (val) => `${val * 100}%`);
 
   const calculateTargetFromX = useCallback((clientX: number) => {
     if (!containerRef.current) return { fractional: 0, targetIndex: 0 };
@@ -138,7 +139,7 @@ export default function AppBottomNav() {
     }
 
     const { fractional, targetIndex } = calculateTargetFromX(e.clientX);
-    rawPos.set(fractional);
+    moveBubble(fractional, false);
     if (targetIndex !== scrubIndex) {
       setScrubIndex(targetIndex);
       if (typeof navigator !== "undefined" && navigator.vibrate) {
@@ -164,7 +165,7 @@ export default function AppBottomNav() {
       } catch { }
 
       const { targetIndex } = calculateTargetFromX(e.clientX);
-      rawPos.set(targetIndex);
+      moveBubble(targetIndex, true);
       setScrubIndex(targetIndex);
 
       const targetItem = NAV_ITEMS[targetIndex];
@@ -191,7 +192,7 @@ export default function AppBottomNav() {
     if (isDraggingRef.current) {
       isDraggingRef.current = false;
       setIsDragging(false);
-      rawPos.set(activeIndex);
+      moveBubble(activeIndex, true);
       setScrubIndex(activeIndex);
     }
   };
@@ -233,9 +234,9 @@ export default function AppBottomNav() {
           minWidth: "320px",
           padding: "5px 6px",
           borderRadius: "999px",
-          background: "rgba(18, 19, 24, 0.94)",
-          backdropFilter: "blur(24px)",
-          WebkitBackdropFilter: "blur(24px)",
+          // Near-opaque, so no backdrop blur: a blur on a fixed bar is
+          // recomputed every scrolled frame, which stutters on mid-range phones.
+          background: "rgba(18, 19, 24, 0.97)",
           border: "1px solid rgba(255, 255, 255, 0.12)",
           boxShadow: "0 16px 36px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.4), 0 1px 0 rgba(255, 255, 255, 0.12) inset",
           touchAction: "none",
@@ -244,7 +245,8 @@ export default function AppBottomNav() {
           cursor: "pointer",
         }}
       >
-        <motion.div
+        <div
+          ref={bubbleRef}
           aria-hidden
           style={{
             position: "absolute",
@@ -252,7 +254,7 @@ export default function AppBottomNav() {
             bottom: "5px",
             left: "6px",
             width: "calc((100% - 12px) / 5)",
-            x: bubbleX,
+            transform: `translate3d(${activeIndex * 100}%, 0, 0)`,
             borderRadius: "999px",
             background: "linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.07) 100%)",
             border: "1px solid rgba(255, 255, 255, 0.18)",
@@ -286,7 +288,7 @@ export default function AppBottomNav() {
                 }
 
                 setOptimisticId(item.id);
-                rawPos.set(idx);
+                moveBubble(idx, true);
                 setScrubIndex(idx);
 
                 const currentIsYourLikes = pathname.startsWith("/your-likes");

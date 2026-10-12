@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { preconnect } from "react-dom";
 
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 
-import { posterUrl, languageLabel, recommendationId, type Recommendation } from "@/lib/api";
+import { fetchTrailerKey, posterUrl, languageLabel, recommendationId, type Recommendation } from "@/lib/api";
 import { useBackdrop, usePoster, useTitleLogo } from "@/lib/usePoster";
 import HeroTrailer from "@/components/dashboard/HeroTrailer";
 import { emojiBurst } from "@/lib/emojiBurst";
@@ -32,12 +33,6 @@ function netInfo(): NetInfo | undefined {
 function prefersSaveData(): boolean {
   const conn = netInfo();
   return !!conn?.saveData || /(^|-)2g$/.test(conn?.effectiveType ?? "");
-}
-
-/** "3g" is an RTT estimate that browsers often report on decent mobile
- *  connections: don't autoplay there, but a tap still plays. */
-function slowForAutoplay(): boolean {
-  return netInfo()?.effectiveType === "3g";
 }
 
 /** Responsive TMDB backdrop: w780 for phones, w1280 for tablets, up to original 4K (3840w) for desktop/retina. */
@@ -121,7 +116,6 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   // Hover the billboard (or press Preview on touch) and the still comes alive
   // with a muted trailer. Never under reduced motion or Data Saver.
   const [saveData] = useState(prefersSaveData);
-  const [slowNet] = useState(slowForAutoplay);
   const canPreview = !reduceMotion && !saveData;
   const [hoverIntent, setHoverIntent] = useState(false);
   const [manualPreview, setManualPreview] = useState(false);
@@ -136,9 +130,14 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   const [autoIntent, setAutoIntent] = useState(false);
   // Hover/auto glimpses load YouTube without a click, so they wait for an
   // explicit opt-in (ePrivacy Art. 5(3)). Pressing Preview is itself an
-  // explicit request and always works.
+  // explicit request and always works. (Connection "3g" used to block
+  // autoplay too, but browsers report that estimate on plenty of fast
+  // Wi-Fi, so previews silently never started for those people.)
   const trailerConsent = useTrailerConsent();
-  const autoAllowed = trailerConsent === "granted" && !slowNet;
+  const autoAllowed = trailerConsent === "granted";
+  // With consent, the showing slide's player loads in the background
+  // (paused, hidden) so hover/auto-start plays almost at once.
+  const warmTrailer = canPreview && autoAllowed && !tabHidden;
   const previewActive =
     canPreview && (manualPreview || (autoAllowed && (hoverIntent || autoIntent))) && !offscreen && !tabHidden;
 
@@ -184,6 +183,28 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
       setManualPreview(true);
     }
   }, [previewOn]);
+
+  // Trailer ids for all (≤5) slides up front: our own API, no YouTube
+  // contact, so it needs no consent. Then each preview starts with the key
+  // already known. Once trailers are allowed, open YouTube's connections early.
+  useEffect(() => {
+    if (!canPreview || items.length === 0) return;
+    const ids = items.map((m) => Number(recommendationId(m))).filter(Boolean);
+    const run = () => ids.forEach((id) => void fetchTrailerKey(id));
+    const ric = typeof window.requestIdleCallback === "function"
+      ? window.requestIdleCallback(run, { timeout: 2000 })
+      : window.setTimeout(run, 600);
+    return () => {
+      if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(ric);
+      else window.clearTimeout(ric);
+    };
+  }, [canPreview, items]);
+  useEffect(() => {
+    if (!warmTrailer) return;
+    preconnect("https://www.youtube-nocookie.com");
+    preconnect("https://www.youtube.com");
+    preconnect("https://i.ytimg.com");
+  }, [warmTrailer]);
 
   // Clamp index to valid bounds
   const safeIndex = items.length > 0 ? Math.min(index, items.length - 1) : 0;
@@ -281,30 +302,6 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
     [onWatchlist]
   );
 
-  // Parallax: translate the backdrop at a fraction of scroll. rAF-throttled,
-  // transform-only, skipped once the hero is off-screen.
-  const parallaxRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (reduceMotion) return;
-    let raf = 0;
-    const onScroll = () => {
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        const el = parallaxRef.current;
-        if (!el) return;
-        const rect = el.getBoundingClientRect();
-        if (rect.bottom < 0) return;
-        el.style.transform = `translate3d(0, ${Math.min(window.scrollY * 0.18, 120)}px, 0)`;
-      });
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      if (raf) cancelAnimationFrame(raf);
-    };
-  }, [reduceMotion]);
-
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
 
@@ -339,7 +336,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   return (
     <section
       ref={sectionRef}
-      className={`hero-section${canPreview && !slowNet && trailerConsent === null ? " has-consent" : ""}`}
+      className={`hero-section${canPreview && trailerConsent === null ? " has-consent" : ""}`}
       aria-label="Featured"
       aria-roledescription="carousel"
       onFocus={() => setFocusWithin(true)}
@@ -365,7 +362,10 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
-      <div ref={parallaxRef} style={{ position: "absolute", inset: 0, willChange: "transform" }}>
+      {/* Parallax is a CSS scroll-driven animation (.hero-parallax), run by
+          the compositor in step with the scroll. The old rAF version lagged
+          a frame behind and made the hero shudder while scrolling. */}
+      <div className="hero-parallax">
         <AnimatePresence mode="popLayout">
           {movie && (
             <HeroSlide
@@ -373,8 +373,9 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
               movie={movie}
               priority={safeIndex === 0}
               previewActive={previewActive}
+              warmTrailer={warmTrailer}
               canPreview={canPreview}
-              askTrailerConsent={canPreview && !slowNet && trailerConsent === null}
+              askTrailerConsent={canPreview && trailerConsent === null}
               trailerPlaying={trailerPlaying}
               muted={muted}
               onPlayingChange={setTrailerPlaying}
@@ -502,6 +503,7 @@ function HeroSlide({
   movie,
   priority,
   previewActive,
+  warmTrailer,
   canPreview,
   askTrailerConsent,
   trailerPlaying,
@@ -518,6 +520,7 @@ function HeroSlide({
   /** First slide is the LCP element: fetch it at high priority. */
   priority: boolean;
   previewActive: boolean;
+  warmTrailer: boolean;
   canPreview: boolean;
   /** Not yet asked whether trailers may autoplay: show the one-time prompt. */
   askTrailerConsent: boolean;
@@ -613,6 +616,7 @@ function HeroSlide({
         <HeroTrailer
           tmdbId={tmdbId}
           active={previewActive}
+          warm={warmTrailer}
           muted={muted}
           onPlayingChange={onPlayingChange}
           onUnavailable={onPreviewUnavailable}
@@ -750,7 +754,10 @@ function HeroSlide({
 
           {askTrailerConsent && (
             <div className="hero-consent" role="group" aria-label="Trailer autoplay">
-              <span className="hero-consent-text">Autoplay trailers? They stream from YouTube.</span>
+              <svg className="hero-consent-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                <polygon points="7 4 20 12 7 20 7 4" />
+              </svg>
+              <span className="hero-consent-text">Play trailer previews here? They stream from YouTube.</span>
               <button type="button" className="hero-consent-btn is-primary" onClick={() => setTrailerConsent("granted")}>
                 Allow
               </button>

@@ -7,7 +7,9 @@
 
 import React from "react";
 
-const SHIMMER_BG = "rgba(255,255,255,0.04)";
+// Bright enough to read as a placeholder on dim or low-contrast screens
+// (at 4% it vanished on many), even when the sheen isn't moving.
+const SHIMMER_BG = "rgba(255,255,255,0.07)";
 
 const baseBox: React.CSSProperties = {
   position: "relative",

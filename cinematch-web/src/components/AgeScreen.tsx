@@ -11,22 +11,26 @@ const MONTHS = [
 /**
  * Neutral age screen shown before sign-in (FTC COPPA guidance): it asks for
  * a birth year with no default and doesn't reveal the cutoff until after
- * the answer. A month is asked only from people turning 18 around now.
+ * the answer. The year is typed (four digits, numeric keypad on phones);
+ * a month is asked only from people turning 18 around now.
  * Nothing is sent to the server; only the outcome is kept on this device.
  */
 export default function AgeScreen({ blocked }: { blocked: boolean }) {
   const yearId = useId();
   const monthId = useId();
+  const hintId = useId();
   const [year, setYear] = useState("");
   const [month, setMonth] = useState("");
   const thisYear = new Date().getFullYear();
-  const years = Array.from({ length: 101 }, (_, i) => thisYear - i);
 
-  const y = year ? Number(year) : null;
+  // Only a plausible four-digit year counts as an answer.
+  const y = /^\d{4}$/.test(year) ? Number(year) : null;
+  const validYear = y != null && y <= thisYear && y >= thisYear - 120;
   const m = month ? Number(month) : null;
-  const verdict = y == null ? null : checkAge(y, m);
+  const verdict = validYear && y != null ? checkAge(y, m) : null;
   const needsMonth = verdict === "need-month";
   const ready = verdict === "adult" || verdict === "minor";
+  const showYearError = year.length === 4 && !validYear;
 
   if (blocked) {
     return (
@@ -48,21 +52,26 @@ export default function AgeScreen({ blocked }: { blocked: boolean }) {
         recordAgeScreen(verdict, y, m);
       }}
     >
-      <p className="age-screen-title">Before you sign in</p>
+      <label htmlFor={yearId} className="age-screen-title">What year were you born?</label>
       <div className="age-screen-row">
-        <label htmlFor={yearId} className="sr-only">Year of birth</label>
-        <select
+        <input
           id={yearId}
-          className="age-screen-select"
+          className="age-screen-select age-screen-input"
+          type="text"
+          inputMode="numeric"
+          autoComplete="bday-year"
+          pattern="[0-9]{4}"
+          maxLength={4}
+          placeholder="YYYY"
           value={year}
-          onChange={(e) => { setYear(e.target.value); setMonth(""); }}
+          onChange={(e) => {
+            setYear(e.target.value.replace(/\D/g, "").slice(0, 4));
+            setMonth("");
+          }}
+          aria-invalid={showYearError || undefined}
+          aria-describedby={showYearError ? hintId : undefined}
           required
-        >
-          <option value="" disabled>Year of birth</option>
-          {years.map((yr) => (
-            <option key={yr} value={yr}>{yr}</option>
-          ))}
-        </select>
+        />
         {needsMonth && (
           <>
             <label htmlFor={monthId} className="sr-only">Month of birth</label>
@@ -81,6 +90,9 @@ export default function AgeScreen({ blocked }: { blocked: boolean }) {
           </>
         )}
       </div>
+      {showYearError && (
+        <p id={hintId} className="age-screen-error" role="alert">Enter a valid year, like 1995.</p>
+      )}
       <button type="submit" className="btn btn-primary age-screen-submit" disabled={!ready}>
         Continue
       </button>
