@@ -6,6 +6,7 @@ import { posterUrl, languageLabel, apiSimilarMovies, apiCredits, apiImdbTitle, r
 import { PersonDetailOverlay } from "./PersonDetailOverlay";
 import WatchProvidersPanel, { REGION_TO_COUNTRY, fetchWatchProviders } from "@/components/WatchProvidersPanel";
 import { pushBackHandler } from "@/lib/backStack";
+import type { TrailerVideo } from "@/app/api/tmdb-trailer/route";
 
 const NOW_MS = new Date().getTime();
 
@@ -66,6 +67,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   const [creditsLoading, setCreditsLoading] = useState(false);
   const [trailerKey, setTrailerKey] = useState<string | null>(null);
   const [trailerLanguages, setTrailerLanguages] = useState<Array<{ lang: string; label: string; key: string }>>([]);
+  const [trailerVideos, setTrailerVideos] = useState<TrailerVideo[]>([]);
   const [selectedTrailerLang, setSelectedTrailerLang] = useState<string | null>(null);
   const [trailerLoading, setTrailerLoading] = useState(false);
   const [trailerFetched, setTrailerFetched] = useState(false);
@@ -97,6 +99,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
       setTrailerKey(null);
       setSelectedTrailerLang(null);
       setTrailerLanguages([]);
+      setTrailerVideos([]);
       setActivePersonId(null);
       setEnglishPosterPath(null);
       setRuntimeLive(null);
@@ -437,12 +440,12 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
     setTrailerLoading(true);
     fetch(`/api/tmdb-trailer?id=${id}`)
       .then((r) => r.json())
-      .then((d: { key: string | null; languages: Array<{ lang: string; label: string; key: string }> }) => {
+      .then((d: { key: string | null; languages: Array<{ lang: string; label: string; key: string }>; videos?: TrailerVideo[] }) => {
         const langs = d.languages ?? [];
         setTrailerLanguages(langs);
+        setTrailerVideos(d.videos ?? []);
         setTrailerFetched(true);
-        const origLang = movie?.original_language;
-        const preferred = langs.find((l) => l.lang === origLang) ?? langs[0];
+        const preferred = defaultTrailer(langs, d.videos ?? [], movie?.original_language);
         const key = preferred?.key ?? d.key ?? null;
         setTrailerKey(key);
         setSelectedTrailerLang(key);
@@ -1116,6 +1119,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                 onSelectLanguage={(k) => setSelectedTrailerLang(k)}
                 onClose={() => setShowTrailerPlayer(false)}
                 zIndex={zIndex + 100}
+                videos={trailerVideos}
               />
             )}
           </AnimatePresence>
@@ -1578,6 +1582,20 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   );
 }
 
+/** First trailer to play: the title's own language when it has an HD cut,
+ *  else the best-ranked one (the route ranks HD first), so a 480p original
+ *  never wins over a 1080p trailer. Other languages stay one tap away. */
+export function defaultTrailer<T extends { lang: string; key: string }>(
+  languages: T[],
+  videos: TrailerVideo[],
+  original?: string | null
+): T | undefined {
+  const own = languages.find((l) => l.lang === original);
+  const ownSize = own ? videos.find((v) => v.key === own.key)?.size ?? null : null;
+  if (own && (ownSize == null || ownSize >= 720)) return own;
+  return languages[0] ?? own;
+}
+
 /* ── Fullscreen Trailer Overlay ──────────────────────
  * Rendered in a separate portal so it sits above the movie modal.
  * Unmounting the iframe stops playback instantly.
@@ -1590,15 +1608,21 @@ export function TrailerOverlay({
   onSelectLanguage,
   onClose,
   zIndex = 200,
+  videos,
 }: {
   videoKey: string;
   title: string;
   languages?: Array<{ lang: string; label: string; key: string }>;
   selectedLanguage?: string | null;
+  /** Plays the given video key (language pick or a specific trailer). */
   onSelectLanguage?: (key: string) => void;
   onClose: () => void;
   zIndex?: number;
+  /** Every trailer/teaser (from /api/tmdb-trailer), for the "Trailer 1, 2…" row. */
+  videos?: TrailerVideo[];
 }) {
+  const currentLang = videos?.find((v) => v.key === videoKey)?.lang ?? null;
+  const sameLang = currentLang ? (videos ?? []).filter((v) => v.lang === currentLang) : [];
   // ESC key closes
   useEffect(() => {
     const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -1727,7 +1751,7 @@ export function TrailerOverlay({
             Trailer Language:
           </span>
           {languages.map((tl) => {
-            const isActive = tl.key === (selectedLanguage ?? videoKey);
+            const isActive = currentLang ? tl.lang === currentLang : tl.key === (selectedLanguage ?? videoKey);
             return (
               <button
                 key={tl.lang}
@@ -1748,6 +1772,25 @@ export function TrailerOverlay({
               </button>
             );
           })}
+        </div>
+      )}
+
+      {/* More trailers in this language: Trailer 1, Trailer 2, Teaser 1… */}
+      {sameLang.length > 1 && (
+        <div className="trailer-picks" role="group" aria-label="Choose a trailer">
+          {sameLang.map((v) => (
+            <button
+              key={v.key}
+              type="button"
+              className="trailer-pick"
+              aria-pressed={v.key === videoKey}
+              title={v.name}
+              onClick={() => onSelectLanguage?.(v.key)}
+            >
+              {v.label}
+              {v.size != null && v.size >= 720 && <span className="trailer-pick-hd">{v.size >= 2160 ? "4K" : "HD"}</span>}
+            </button>
+          ))}
         </div>
       )}
 

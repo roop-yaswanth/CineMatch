@@ -16,7 +16,8 @@ import {
   type TvShowDetails,
 } from "@/lib/tv";
 import WatchProvidersPanel, { REGION_TO_COUNTRY, fetchWatchProviders } from "@/components/WatchProvidersPanel";
-import { TrailerOverlay, type DetailMovie } from "@/components/modals/MovieDetailModal";
+import { TrailerOverlay, defaultTrailer, type DetailMovie } from "@/components/modals/MovieDetailModal";
+import type { TrailerVideo } from "@/app/api/tmdb-trailer/route";
 import { PersonDetailOverlay } from "@/components/modals/PersonDetailOverlay";
 
 /** Episodes shown before "Show all": long anime seasons run past 100. */
@@ -81,6 +82,13 @@ const STATUS_LABEL: Record<string, string> = {
   Planned: "Planned",
   Pilot: "Pilot",
 };
+
+/** "Season 3 — 13 episodes", or "S1 · East Blue — 61 episodes" for named arcs. */
+function seasonOptionLabel(s: { season_number: number; name: string; episode_count: number }): string {
+  const eps = `${s.episode_count} episode${s.episode_count === 1 ? "" : "s"}`;
+  const generic = s.season_number === 0 || /^season\s+\d+$/i.test(s.name.trim());
+  return generic ? `${s.name} — ${eps}` : `S${s.season_number} · ${s.name} — ${eps}`;
+}
 
 /** Season 1 first; specials (season 0) last. */
 function sortSeasons<T extends { season_number: number }>(s: T[]): T[] {
@@ -203,13 +211,12 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   // "More like this") swaps the page, so per-show panels start closed.
   const [watchFor, setWatchFor] = useState<number | null>(null);
   const [person, setPerson] = useState<{ forId: number; personId: number } | null>(null);
-  const [trailer, setTrailer] = useState<{ forId: number; loading: boolean; languages: TrailerLang[]; key: string | null } | null>(null);
+  const [trailer, setTrailer] = useState<{ forId: number; loading: boolean; languages: TrailerLang[]; videos: TrailerVideo[]; key: string | null } | null>(null);
   const [playerKey, setPlayerKey] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const castRowRef = useRef<HTMLDivElement>(null);
   const similarRowRef = useRef<HTMLDivElement>(null);
-  const seasonRowRef = useRef<HTMLDivElement>(null);
 
   const showWatch = watchFor === id;
   const setShowWatch = (fn: (v: boolean) => boolean) => setWatchFor(fn(showWatch) ? id : null);
@@ -323,15 +330,6 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   const seasonLoading = !!seasonKey && seasonResult?.key !== seasonKey;
   const seasonFailed = !!seasonKey && !seasonLoading && !seasonData;
 
-  // Keep the chosen season pill in view.
-  useEffect(() => {
-    const row = seasonRowRef.current;
-    const pill = row?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (!row || !pill) return;
-    const left = pill.offsetLeft - row.clientWidth / 2 + pill.offsetWidth / 2;
-    row.scrollTo({ left: Math.max(0, left), behavior: "smooth" });
-  }, [season, seasons.length]);
-
   // Trailer, on request (an explicit click, so no autoplay consent needed).
   const trailerHere = trailer?.forId === id ? trailer : null;
   const watchTrailer = (langKey?: string) => {
@@ -343,17 +341,17 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
       if (trailerHere.key) setPlayerKey(trailerHere.key);
       return;
     }
-    setTrailer({ forId: id, loading: true, languages: [], key: null });
+    setTrailer({ forId: id, loading: true, languages: [], videos: [], key: null });
     fetch(`/api/tmdb-trailer?id=${id}&kind=tv`)
       .then((r) => r.json())
-      .then((d: { key: string | null; languages?: TrailerLang[] }) => {
+      .then((d: { key: string | null; languages?: TrailerLang[]; videos?: TrailerVideo[] }) => {
         const languages = d.languages ?? [];
-        const preferred = languages.find((l) => l.lang === show?.original_language) ?? languages[0];
+        const preferred = defaultTrailer(languages, d.videos ?? [], show?.original_language);
         const key = preferred?.key ?? d.key ?? null;
-        setTrailer({ forId: id, loading: false, languages, key });
+        setTrailer({ forId: id, loading: false, languages, videos: d.videos ?? [], key });
         if (key && languages.length <= 1) setPlayerKey(key);
       })
-      .catch(() => setTrailer({ forId: id, loading: false, languages: [], key: null }));
+      .catch(() => setTrailer({ forId: id, loading: false, languages: [], videos: [], key: null }));
   };
 
   if (typeof document === "undefined") return null;
@@ -457,7 +455,13 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
       {trailerHere && trailerHere.languages.length > 1 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }} role="group" aria-label="Trailer language">
           {trailerHere.languages.map((tl) => (
-            <button key={tl.lang} type="button" className="tv-pill" aria-pressed={tl.key === playerKey} onClick={() => watchTrailer(tl.key)}>
+            <button
+              key={tl.lang}
+              type="button"
+              className="tv-pill"
+              aria-pressed={(trailerHere.videos.find((v) => v.key === playerKey)?.lang ?? null) === tl.lang}
+              onClick={() => watchTrailer(tl.key)}
+            >
               {tl.label}
             </button>
           ))}
@@ -551,22 +555,23 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
       </h3>
 
       {seasons.length > 1 && (
-        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-        <div ref={seasonRowRef} className="tv-season-row" role="group" aria-label="Season" style={{ flex: 1, minWidth: 0 }}>
-          {seasons.map((s) => (
-            <button
-              key={s.season_number}
-              type="button"
-              className="tv-pill tv-season-pill"
-              aria-pressed={s.season_number === season}
-              onClick={() => setSeasonPick({ forId: id, season: s.season_number })}
-            >
-              <span>{s.name}</span>
-              <span className="tv-pill-sub">{s.episode_count} ep{s.episode_count === 1 ? "" : "s"}</span>
-            </button>
-          ))}
-        </div>
-        {seasons.length > 4 && !isMobile && <ScrollButtons target={seasonRowRef} step={320} label="seasons" />}
+        <div className="tv-season-select-wrap">
+          <label htmlFor="tv-season-select" className="sr-only">Season</label>
+          <select
+            id="tv-season-select"
+            className="tv-season-select"
+            value={season ?? ""}
+            onChange={(e) => setSeasonPick({ forId: id, season: Number(e.target.value) })}
+          >
+            {seasons.map((s) => (
+              <option key={s.season_number} value={s.season_number}>
+                {seasonOptionLabel(s)}
+              </option>
+            ))}
+          </select>
+          <svg className="tv-season-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
         </div>
       )}
 
@@ -725,6 +730,7 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
                 onSelectLanguage={(k) => setPlayerKey(k)}
                 onClose={() => setPlayerKey(null)}
                 zIndex={zIndex + 100}
+                videos={trailerHere?.videos}
               />
             )}
           </AnimatePresence>
