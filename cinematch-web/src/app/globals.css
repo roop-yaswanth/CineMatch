@@ -519,6 +519,26 @@ body::before {
   mix-blend-mode: screen;
 }
 
+/* Status-bar band (installed app). The page draws under the status bar /
+   camera cutout, so content scrolling up used to pass behind the camera.
+   Like native apps, keep a frosted strip there at all times so nothing is
+   ever readable or "tappable" under it. Height is the inset itself: 0 in a
+   browser tab, so it only exists where the OS overlays the page. Sits above
+   sheets and the show viewer (≤1200) but below the first-run tour. */
+body::after {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top, 0px);
+  z-index: 1250;
+  pointer-events: none;
+  background: rgba(5, 5, 7, 0.72);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+}
+
 main,
 #__next,
 body>* {
@@ -2055,11 +2075,15 @@ a[role="button"]:active,
   text-align: center;
 }
 
-/* Skip link: invisible until focused, then a clear pill at top-left. */
+/* Skip link: invisible until keyboard-focused, then a clear pill at
+   top-left. Shown on :focus-visible only: iOS can land programmatic focus
+   on it (e.g. focus restored after a sheet closes) and plain :focus then
+   parked it under the status bar. The hidden offset includes the inset so
+   it stays fully off-screen in the installed app. */
 .skip-link {
   position: fixed;
-  top: 10px;
-  left: 10px;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: calc(10px + env(safe-area-inset-left, 0px));
   z-index: 1300;
   padding: 10px 16px;
   border-radius: 999px;
@@ -2067,11 +2091,10 @@ a[role="button"]:active,
   color: #000;
   font-size: 13px;
   font-weight: 700;
-  transform: translateY(-160%);
+  transform: translateY(calc(-100% - 24px - env(safe-area-inset-top, 0px)));
   transition: transform 160ms ease;
 }
 
-.skip-link:focus,
 .skip-link:focus-visible {
   transform: translateY(0);
   outline: 2px solid var(--color-accent-strong);
@@ -4488,6 +4511,11 @@ a[role="button"]:active,
     --hero-media-h: calc(100vw * 9 / 16);
     height: calc(var(--hero-media-h) + 232px);
     min-height: 0;
+    /* Start the media below the status bar / Dynamic Island. In the
+       installed app the page draws under it, and the footage's top edge
+       (plus iOS's status-bar blur) used to sit behind the camera. A margin,
+       not padding, so every absolutely placed layer moves with the box. */
+    margin-top: env(safe-area-inset-top, 0px);
   }
 
   .hero-art {
