@@ -6,6 +6,8 @@ import { posterUrl, languageLabel, apiSimilarMovies, apiCredits, apiImdbTitle, r
 import { PersonDetailOverlay } from "./PersonDetailOverlay";
 import WatchProvidersPanel, { REGION_TO_COUNTRY, fetchWatchProviders } from "@/components/WatchProvidersPanel";
 import { pushBackHandler } from "@/lib/backStack";
+import { watchNowButton } from "@/lib/deviceFlag";
+import { StreamPlayerOverlay } from "@/components/player/StreamPlayerOverlay";
 import type { TrailerVideo } from "@/app/api/tmdb-trailer/route";
 
 const NOW_MS = new Date().getTime();
@@ -51,6 +53,7 @@ interface Props {
 
 export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onMovieSelect, sessionId, userRegion, zIndex = 100 }: Props) {
   const [showWatchProviders, setShowWatchProviders] = useState(false);
+  const showWatchNow = watchNowButton.useFlag();
   const [successAction, setSuccessAction] = useState<string | null>(null);
   const [userRating, setUserRating] = useState<"love" | "like" | "dislike" | null>(null);
   const [isWatchlisted, setIsWatchlisted] = useState<boolean>(false);
@@ -72,6 +75,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   const [trailerLoading, setTrailerLoading] = useState(false);
   const [trailerFetched, setTrailerFetched] = useState(false);
   const [showTrailerPlayer, setShowTrailerPlayer] = useState(false);
+  const [showStreamPlayer, setShowStreamPlayer] = useState(false);
   const [activePersonId, setActivePersonId] = useState<number | null>(null);
   const [isMobile, setIsMobile] = useState(false);
   const [imdbLive, setImdbLive] = useState<ImdbTitle | null>(null);
@@ -124,6 +128,11 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
     const cleanup = pushBackHandler(() => onCloseRef.current());
     return cleanup;
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!showStreamPlayer) return;
+    return pushBackHandler(() => setShowStreamPlayer(false));
+  }, [showStreamPlayer]);
 
   // Fetch similar movies whenever the movie changes
   const genresKey = Array.isArray(movie?.genres) ? movie.genres.join(",") : (movie?.primary_genre || "");
@@ -461,6 +470,13 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   let curatedSimilar = similar;
   const currentRating = movie.imdb_rating || movie.vote_average || 0;
   const isFamily = movie.genres?.some(g => g.toLowerCase() === 'family') || movie.primary_genre?.toLowerCase() === 'family';
+  const isAnime = Boolean(
+    (movie.original_language === "ja" &&
+      (movie.genres?.some((g) => g.toLowerCase() === "animation") ||
+        movie.primary_genre?.toLowerCase() === "animation")) ||
+      movie.genres?.some((g) => g.toLowerCase() === "anime") ||
+      movie.primary_genre?.toLowerCase() === "anime"
+  );
   const MIN_SIMILAR = 10;
 
   if (currentRating >= 6.0) {
@@ -700,6 +716,24 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
         <polygon points="5 3 19 12 5 21 5 3" />
       </svg>
       <span>Watch Trailer</span>
+    </button>
+  );
+
+  // Watch now button with stream player integration, shown when
+  // Preferences → Display → "Show Watch now button" is on.
+  const watchNowNode = showWatchNow && (
+    <button
+      type="button"
+      className="watch-now-btn"
+      onClick={() => setShowStreamPlayer(true)}
+      title={`Stream ${movie.title}`}
+    >
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <rect x="2" y="4" width="20" height="14" rx="2.5" />
+        <polygon points="10 8.5 15 11 10 13.5 10 8.5" fill="currentColor" />
+        <path d="M8 21h8" />
+      </svg>
+      Watch now
     </button>
   );
 
@@ -1124,6 +1158,22 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
             )}
           </AnimatePresence>
 
+          {/* Fullscreen frameXTV stream player overlay */}
+          <AnimatePresence>
+            {showStreamPlayer && (
+              <StreamPlayerOverlay
+                tmdbId={movie.tmdb_id ?? movie.id}
+                title={movie.title}
+                year={movie.year}
+                poster={movie.poster_path ? posterUrl(movie.poster_path, "w780") : undefined}
+                kind="movie"
+                isAnime={isAnime}
+                onClose={() => setShowStreamPlayer(false)}
+                zIndex={zIndex + 100}
+              />
+            )}
+          </AnimatePresence>
+
           {/* Backdrop overlay */}
           <motion.div
             initial={{ opacity: 0 }}
@@ -1291,6 +1341,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
 
                   {/* Primary Action: Trailer Button */}
                   {trailerNode}
+                  {watchNowNode}
 
                   {/* Secondary Action: Where to Watch button (under trailer) */}
                   {hasTmdb && (
@@ -1528,6 +1579,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                         {/* Left sub-column: Trailer, Overview, Reason, Credits */}
                         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
                           {trailerNode}
+                          {watchNowNode}
                           {overviewNode}
                           {reasonNode}
                           {creditsRow}

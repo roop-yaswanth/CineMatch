@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { backendHeaders } from "@/lib/backendHeaders";
 import { getGenreMap, sanitizeQuery, tmdbCacheHeaders } from "@/lib/tmdb-server";
 import { clientIp, createRateLimiter } from "@/lib/rate-limit";
 
@@ -8,7 +9,6 @@ const limiter = createRateLimiter(15, 0.5);
 
 const TMDB_BEARER = process.env.TMDB_BEARER_TOKEN || "";
 const HF_API_URL = process.env.HF_API_URL ?? "http://localhost:8000";
-const HF_TOKEN = process.env.HF_TOKEN ?? "";
 
 const TMDB_HEADERS = {
   Authorization: `Bearer ${TMDB_BEARER}`,
@@ -169,10 +169,7 @@ interface MergedMovieItem {
 async function searchImdb(q: string): Promise<ImdbSearchResult[]> {
   try {
     const url = `${HF_API_URL}/api/imdb/search?q=${encodeURIComponent(q)}&limit=8`;
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      ...(HF_TOKEN ? { Authorization: `Bearer ${HF_TOKEN}` } : {}),
-    };
+    const headers = backendHeaders({ "Content-Type": "application/json" });
     const res = await fetch(url, { headers });
     if (!res.ok) return [];
     const data = await res.json();
@@ -187,10 +184,7 @@ async function searchDbMovies(q: string, limit: number, langCode?: string | null
     const params = new URLSearchParams({ q, limit: String(limit) });
     if (langCode) params.set("language", langCode);
     const url = `${HF_API_URL}/api/search?${params.toString()}`;
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      ...(HF_TOKEN ? { Authorization: `Bearer ${HF_TOKEN}` } : {}),
-    };
+    const headers = backendHeaders({ "Content-Type": "application/json" });
     const res = await fetch(url, { headers });
     if (!res.ok) return [];
     const data = await res.json();

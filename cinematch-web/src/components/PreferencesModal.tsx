@@ -7,6 +7,7 @@ import { REGION_OPTIONS, AGE_GROUP_OPTIONS } from "@/lib/api";
 import { LANGUAGES, GENRES } from "@/lib/preferences";
 import PrivacyControls from "@/components/PrivacyControls";
 import { setShowsInApp, useShowsInApp } from "@/lib/tv";
+import { watchNowButton } from "@/lib/deviceFlag";
 
 interface Preferences {
   languages: string[];
@@ -26,6 +27,8 @@ interface Props {
 
 export default function PreferencesModal({ preferences, onUpdate, onClose, mode }: Props) {
   const [localPrefs, setLocalPrefs] = useState<Preferences>(preferences);
+  const showsInApp = useShowsInApp();
+  const watchNow = watchNowButton.useFlag();
 
   const toggle = useCallback((field: "languages" | "genres", value: string) => {
     setLocalPrefs((prev) => {
@@ -101,7 +104,20 @@ export default function PreferencesModal({ preferences, onUpdate, onClose, mode 
         {mode === "recommendations" && (
           <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <h3 className="h-eyebrow" style={{ margin: 0 }}>Display</h3>
-            <ShowsInAppSwitch />
+            <div className="privacy-controls">
+              <DisplaySwitch
+                title="Open TV shows in CineMatch"
+                description="See series, anime and cartoons here, with every season and episode, instead of opening TMDB in a new tab."
+                on={showsInApp}
+                onChange={setShowsInApp}
+              />
+              <DisplaySwitch
+                title="Show Watch now button"
+                description="Adds a Watch now button under Watch trailer on movie and show pages."
+                on={watchNow}
+                onChange={watchNowButton.set}
+              />
+            </div>
           </section>
         )}
 
@@ -171,31 +187,24 @@ function Pill({ label, active, onClick }: { label: string; active: boolean; onCl
   );
 }
 
-/** Shows (series, anime, cartoons) open here with seasons and episodes,
- *  or on TMDB in a new tab. Per device; applies on the next click. */
-function ShowsInAppSwitch() {
-  const on = useShowsInApp();
+/** One on/off row in Preferences → Display (per-device settings). */
+function DisplaySwitch({ title, description, on, onChange }: { title: string; description: string; on: boolean; onChange: (on: boolean) => void }) {
   return (
-    <div className="privacy-controls">
-      <div className="privacy-row">
-        <div className="privacy-row-text">
-          <p className="privacy-row-title">Open TV shows in CineMatch</p>
-          <p className="privacy-row-desc">
-            See series, anime and cartoons here, with every season and episode, instead of
-            opening TMDB in a new tab.
-          </p>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={on}
-          aria-label="Open TV shows in CineMatch"
-          className={`privacy-switch${on ? " is-on" : ""}`}
-          onClick={() => setShowsInApp(!on)}
-        >
-          <span aria-hidden="true" />
-        </button>
+    <div className="privacy-row">
+      <div className="privacy-row-text">
+        <p className="privacy-row-title">{title}</p>
+        <p className="privacy-row-desc">{description}</p>
       </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label={title}
+        className={`privacy-switch${on ? " is-on" : ""}`}
+        onClick={() => onChange(!on)}
+      >
+        <span aria-hidden="true" />
+      </button>
     </div>
   );
 }

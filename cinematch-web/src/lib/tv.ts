@@ -2,14 +2,15 @@
 
 import { useSyncExternalStore } from "react";
 import type { MouseEvent } from "react";
+import { createDeviceFlag } from "@/lib/deviceFlag";
 
 /**
  * TV shows (series, anime, cartoons) inside CineMatch.
  *
  * Recommendations are movie-only, so shows only appear through search and
- * people's credits. By default those open on TMDB in a new tab; with the
- * "Open shows in CineMatch" setting on, they open the in-app show page
- * (`ShowViewer`, mounted once in the root layout) with seasons and episodes.
+ * people's credits. They open the in-app show page (`ShowViewer`, mounted
+ * once in the root layout) with seasons and episodes, or TMDB in a new tab
+ * when the "Open TV shows in CineMatch" setting is turned off.
  *
  * TMDB ids are per type: show 1399 and movie 1399 are different titles, so
  * every TV request here says `kind=tv` explicitly.
@@ -134,44 +135,12 @@ export function fetchTvSeason(id: number, season: number): Promise<TvSeasonDetai
 
 export const tmdbTvUrl = (id: number) => `https://www.themoviedb.org/tv/${id}`;
 
-/* ── Setting: open shows in CineMatch (per device, off by default) ────── */
+/* ── Setting: open shows in CineMatch (per device, on by default) ─────── */
 
-const PREF_KEY = "cm_shows_in_app";
-const PREF_EVENT = "cinematch:shows_in_app";
-
-export function readShowsInApp(): boolean {
-  try {
-    return localStorage.getItem(PREF_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-export function setShowsInApp(on: boolean) {
-  try {
-    if (on) localStorage.setItem(PREF_KEY, "1");
-    else localStorage.removeItem(PREF_KEY);
-  } catch { /* private mode: lasts for this page only */ }
-  try {
-    window.dispatchEvent(new Event(PREF_EVENT));
-  } catch { /* SSR */ }
-}
-
-function subscribePref(cb: () => void) {
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === PREF_KEY) cb();
-  };
-  window.addEventListener(PREF_EVENT, cb);
-  window.addEventListener("storage", onStorage);
-  return () => {
-    window.removeEventListener(PREF_EVENT, cb);
-    window.removeEventListener("storage", onStorage);
-  };
-}
-
-export function useShowsInApp(): boolean {
-  return useSyncExternalStore(subscribePref, readShowsInApp, () => false);
-}
+const showsInApp = createDeviceFlag("cm_shows_in_app", true);
+export const readShowsInApp = showsInApp.read;
+export const setShowsInApp = showsInApp.set;
+export const useShowsInApp = showsInApp.useFlag;
 
 /* ── The open show (one viewer for the whole app) ─────────────────────── */
 

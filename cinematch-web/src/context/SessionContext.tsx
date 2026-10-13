@@ -1,5 +1,6 @@
 "use client";
 
+import { GateRequiredError, onGatePage } from "@/lib/gateClient";
 import { createContext, useContext, useEffect, useState, ReactNode, useCallback } from "react";
 import { AnimatePresence } from "framer-motion";
 import { refreshSession, refreshSessionFromCookie, signOut } from "@/domain/services/authService";
@@ -188,6 +189,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // Listen for global session expiration dispatched by API client (e.g. 404 Session not found)
   useEffect(() => {
     const handleExpired = () => {
+      if (onGatePage()) return;
       logout();
     };
     window.addEventListener("cinematch:session_expired", handleExpired);
@@ -197,6 +199,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [logout]);
 
   const restoreSession = useCallback(async () => {
+    // On the passcode page the API is closed (it answers 401 by design):
+    // leave the saved sign-in alone and restore it after the gate.
+    if (onGatePage()) {
+      setIsLoading(false);
+      return;
+    }
     if (inactivityExpired()) {
       clearStoredSession();
       setSession(null);
@@ -243,6 +251,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           console.warn("[SessionProvider] Refresh returned an invalid session; keeping cached copy.");
         }
       } catch (err) {
+        // Passcode gate, not a dead session: the API helper is already
+        // heading to /gate. Keep the cached sign-in.
+        if (err instanceof GateRequiredError) return;
         const msg = err instanceof Error ? err.message : "";
         if (
           (err && typeof err === "object" && "isServerSleeping" in err) ||

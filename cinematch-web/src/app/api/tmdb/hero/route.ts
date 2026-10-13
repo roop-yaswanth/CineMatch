@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { backendHeaders } from "@/lib/backendHeaders";
 import { getGenreMap, tmdbCacheHeaders } from "@/lib/tmdb-server";
 
 const TMDB_BEARER = process.env.TMDB_BEARER_TOKEN || "";
@@ -15,7 +16,6 @@ function heroEpoch(): number {
 }
 
 const HF_API_URL = process.env.HF_API_URL ?? "http://localhost:8000";
-const HF_TOKEN = process.env.HF_TOKEN ?? "";
 
 /* ── IMDb quality gate ────────────────────────────────────────────────────
  * TMDB trending is popularity, not quality: it happily surfaces panned
@@ -61,8 +61,7 @@ async function imdbRatings(tmdbIds: number[]): Promise<Map<number, ImdbInfo> | n
   const imdbIds = await Promise.all(tmdbIds.map(imdbIdFor));
   const ids = tmdbIds.map((t, i) => (imdbIds[i] ? `${t}:${imdbIds[i]}` : String(t))).join(",");
   try {
-    const headers: Record<string, string> = { accept: "application/json" };
-    if (HF_TOKEN) headers.authorization = `Bearer ${HF_TOKEN}`;
+    const headers = backendHeaders({ accept: "application/json" });
     const res = await fetch(`${HF_API_URL}/api/imdb/ratings?ids=${encodeURIComponent(ids)}`, {
       headers,
       next: { revalidate: 21600 },

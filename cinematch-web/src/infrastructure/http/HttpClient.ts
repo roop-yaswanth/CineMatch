@@ -6,6 +6,8 @@
  * Explicit inputs/outputs: request<T>(path, options) => Promise<T>, no hidden globals.
  */
 
+import { GateRequiredError, goToGate, isGateResponse } from "@/lib/gateClient";
+
 const REQUEST_TIMEOUT_MS = 6_000;
 
 export class ServerSleepingError extends Error {
@@ -55,6 +57,10 @@ export async function httpRequest<T>(path: string, options: RequestOptions = {})
     });
     clearTimeout(timeoutId);
     if (res.status === 500 || res.status === 502 || res.status === 503 || res.status === 504) throw new ServerSleepingError();
+    if (isGateResponse(res)) {
+      goToGate();
+      throw new GateRequiredError();
+    }
     if (!res.ok) {
       const text = await res.text();
       if (text.includes("SERVER_SLEEPING") || text.includes("Upstream unavailable")) throw new ServerSleepingError();
@@ -70,7 +76,7 @@ export async function httpRequest<T>(path: string, options: RequestOptions = {})
     return res.json() as Promise<T>;
   } catch (err) {
     clearTimeout(timeoutId);
-    if (err instanceof ServerSleepingError || isSessionExpiredError(err)) throw err;
+    if (err instanceof GateRequiredError || err instanceof ServerSleepingError || isSessionExpiredError(err)) throw err;
     if (err instanceof DOMException && err.name === "AbortError") throw new ServerSleepingError("Server response time exceeded timeout.");
     throw err;
   }

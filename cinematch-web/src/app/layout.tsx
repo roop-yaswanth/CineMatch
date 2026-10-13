@@ -71,13 +71,9 @@ export const metadata: Metadata = {
     canonical: SITE_URL,
   },
   robots: {
-    index: true,
-    follow: true,
+    index: false,
     googleBot: {
-      index: true,
-      follow: true,
-      "max-image-preview": "large",
-      "max-snippet": -1,
+      index: false,
     },
   },
   other: {

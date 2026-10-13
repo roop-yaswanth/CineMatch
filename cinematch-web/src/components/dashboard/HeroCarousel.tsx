@@ -357,10 +357,13 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
 
   if (items.length === 0) return null;
 
+  const askConsent = canPreview && trailerConsent === null;
+
   return (
+    <>
     <section
       ref={sectionRef}
-      className={`hero-section${canPreview && trailerConsent === null ? " has-consent" : ""}`}
+      className="hero-section"
       aria-label="Featured"
       aria-roledescription="carousel"
       // Pause for keyboard focus only (WCAG 2.2.2). A mouse click on a dot
@@ -413,7 +416,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
               key={recommendationId(movie)}
               movie={movie}
               priority={safeIndex === 0}
-              askTrailerConsent={canPreview && trailerConsent === null}
+              askTrailerConsent={askConsent}
               trailerPlaying={trailerPlaying}
               onPalette={onPalette}
               onOpenDetail={onOpenDetail}
@@ -531,6 +534,14 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
         </div>
       )}
     </section>
+    {/* Phones/tablets: the hero has a fixed height there, so the prompt
+        sits below it in normal flow (it used to overflow onto the rails). */}
+    {askConsent && (
+      <div className="hero-consent-row">
+        <TrailerConsentPrompt className="hero-consent--below" />
+      </div>
+    )}
+    </>
   );
 }
 
@@ -762,23 +773,35 @@ function HeroSlide({
             )}
           </div>
 
-          {askTrailerConsent && (
-            <div className="hero-consent" role="group" aria-label="Trailer autoplay">
-              <svg className="hero-consent-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                <polygon points="7 4 20 12 7 20 7 4" />
-              </svg>
-              <span className="hero-consent-text">Play trailer previews here? They stream from YouTube.</span>
-              <button type="button" className="hero-consent-btn is-primary" onClick={() => setTrailerConsent("granted")}>
-                Allow
-              </button>
-              <button type="button" className="hero-consent-btn" onClick={() => setTrailerConsent("denied")}>
-                Not now
-              </button>
-            </div>
-          )}
+          {/* Desktop: under the actions (phones/tablets show it below the
+              hero instead — see HeroCarousel). */}
+          {askTrailerConsent && <TrailerConsentPrompt className="hero-consent--inline" />}
         </motion.div>
       </div>
     </motion.div>
+  );
+}
+
+/** One-time "may trailers autoplay?" prompt (ePrivacy: YouTube loads only
+ *  after an explicit Allow). */
+function TrailerConsentPrompt({ className }: { className: string }) {
+  return (
+    <div className={`hero-consent ${className}`} role="group" aria-label="Trailer autoplay">
+      <span className="hero-consent-text">
+        <svg className="hero-consent-icon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+          <polygon points="7 4 20 12 7 20 7 4" />
+        </svg>
+        Play trailer previews here? They stream from YouTube.
+      </span>
+      <span className="hero-consent-actions">
+        <button type="button" className="hero-consent-btn is-primary" onClick={() => setTrailerConsent("granted")}>
+          Allow
+        </button>
+        <button type="button" className="hero-consent-btn" onClick={() => setTrailerConsent("denied")}>
+          Not now
+        </button>
+      </span>
+    </div>
   );
 }
 

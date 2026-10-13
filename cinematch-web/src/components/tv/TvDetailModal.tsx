@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 
 import { apiImdbTitle, languageLabel, posterUrl, type ImdbTitle } from "@/lib/api";
 import { pushBackHandler } from "@/lib/backStack";
+import { watchNowButton } from "@/lib/deviceFlag";
 import {
   fetchTvSeason,
   fetchTvShow,
@@ -19,6 +20,7 @@ import WatchProvidersPanel, { REGION_TO_COUNTRY, fetchWatchProviders } from "@/c
 import { TrailerOverlay, defaultTrailer, type DetailMovie } from "@/components/modals/MovieDetailModal";
 import type { TrailerVideo } from "@/app/api/tmdb-trailer/route";
 import { PersonDetailOverlay } from "@/components/modals/PersonDetailOverlay";
+import { StreamPlayerOverlay } from "@/components/player/StreamPlayerOverlay";
 
 /** Episodes shown before "Show all": long anime seasons run past 100. */
 const EPISODE_PAGE = 24;
@@ -132,7 +134,7 @@ function ScrollButtons({ target, step, label }: { target: React.RefObject<HTMLDi
 
 /* ── Episode row ───────────────────────────────────────────────────────── */
 
-function EpisodeRow({ ep, fallbackStill }: { ep: TvEpisode; fallbackStill: string | null }) {
+function EpisodeRow({ ep, fallbackStill, onPlay }: { ep: TvEpisode; fallbackStill: string | null; onPlay?: () => void }) {
   const [open, setOpen] = useState(false);
   // "More" only when the clamped overview really is cut off.
   const [clamped, setClamped] = useState(false);
@@ -153,11 +155,23 @@ function EpisodeRow({ ep, fallbackStill }: { ep: TvEpisode; fallbackStill: strin
 
   return (
     <li className={`tv-episode${upcoming ? " is-upcoming" : ""}`}>
-      <div className="tv-episode-still">
+      <div
+        className="tv-episode-still"
+        onClick={!upcoming ? onPlay : undefined}
+        style={!upcoming && onPlay ? { cursor: "pointer" } : undefined}
+        title={!upcoming && onPlay ? `Stream Episode ${ep.episode_number}` : undefined}
+      >
         {still ? (
           <img src={still} alt="" loading="lazy" decoding="async" style={!ep.still_path ? { filter: "blur(6px) brightness(0.55)", transform: "scale(1.1)" } : undefined} />
         ) : null}
         <span className="tv-episode-num" aria-hidden>{ep.episode_number}</span>
+        {!upcoming && onPlay && (
+          <span className="tv-episode-play-icon" aria-hidden>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="5 3 19 12 5 21 5 3" />
+            </svg>
+          </span>
+        )}
       </div>
       <div className="tv-episode-body">
         <div className="tv-episode-head">
@@ -200,6 +214,7 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   const id = seed?.id ?? 0;
 
   const [isMobile, setIsMobile] = useState(false);
+  const showWatchNow = watchNowButton.useFlag();
   const [details, setDetails] = useState<{ forId: number; data: TvShowDetails | null } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [seasonPick, setSeasonPick] = useState<{ forId: number; season: number } | null>(null);
@@ -213,6 +228,7 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   const [person, setPerson] = useState<{ forId: number; personId: number } | null>(null);
   const [trailer, setTrailer] = useState<{ forId: number; loading: boolean; languages: TrailerLang[]; videos: TrailerVideo[]; key: string | null } | null>(null);
   const [playerKey, setPlayerKey] = useState<string | null>(null);
+  const [streamTarget, setStreamTarget] = useState<{ season: number; episode: number; episodeTitle?: string } | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const castRowRef = useRef<HTMLDivElement>(null);
@@ -252,8 +268,13 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   }, [isOpen]);
   const layeredRef = useRef(false);
   useEffect(() => {
-    layeredRef.current = !!playerKey || activePersonId != null;
-  }, [playerKey, activePersonId]);
+    layeredRef.current = !!playerKey || activePersonId != null || !!streamTarget;
+  }, [playerKey, activePersonId, streamTarget]);
+
+  useEffect(() => {
+    if (!streamTarget) return;
+    return pushBackHandler(() => setStreamTarget(null));
+  }, [streamTarget]);
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -288,6 +309,12 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   const show = details?.forId === id ? details.data : null;
   const detailsLoading = !details || details.forId !== id;
   const detailsFailed = !detailsLoading && !show;
+  const isAnime = Boolean(
+    id === 37854 ||
+    (show?.original_language === "ja" &&
+      show?.genres?.some((g) => g.toLowerCase() === "animation")) ||
+      show?.genres?.some((g) => g.toLowerCase() === "anime")
+  );
 
   // Live IMDb rating (TMDB scores are never shown as quality).
   const imdbId = show?.imdb_id ?? null;
@@ -329,6 +356,7 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   const seasonData = seasonResult?.key === seasonKey ? seasonResult.data : null;
   const seasonLoading = !!seasonKey && seasonResult?.key !== seasonKey;
   const seasonFailed = !!seasonKey && !seasonLoading && !seasonData;
+  const episodes = useMemo(() => seasonData?.episodes ?? [], [seasonData]);
 
   // Trailer, on request (an explicit click, so no autoplay consent needed).
   const trailerHere = trailer?.forId === id ? trailer : null;
@@ -470,6 +498,35 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
     </div>
   );
 
+  const handleWatchNow = () => {
+    const targetSeason = season ?? defaultSeason ?? 1;
+    const firstEp = episodes[0]?.episode_number ?? 1;
+    const firstEpName = episodes[0]?.name;
+    setStreamTarget({
+      season: targetSeason,
+      episode: firstEp,
+      episodeTitle: firstEpName,
+    });
+  };
+
+  // Watch now button with stream player integration, shown when
+  // Preferences → Display → "Show Watch now button" is on.
+  const watchNowNode = showWatchNow && (
+    <button
+      type="button"
+      className="watch-now-btn"
+      onClick={handleWatchNow}
+      title={show?.name ? `Stream ${show.name}` : "Stream"}
+    >
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <rect x="2" y="4" width="20" height="14" rx="2.5" />
+        <polygon points="10 8.5 15 11 10 13.5 10 8.5" fill="currentColor" />
+        <path d="M8 21h8" />
+      </svg>
+      Watch now
+    </button>
+  );
+
   const whereButton = (
     <button type="button" className={`tv-where-btn${showWatch ? " is-open" : ""}`} onClick={() => setShowWatch((v) => !v)} aria-expanded={showWatch}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -543,7 +600,6 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   ) : null;
 
   /* Seasons & episodes */
-  const episodes = seasonData?.episodes ?? [];
   const showAll = showAllFor === seasonKey;
   const visibleEpisodes = showAll ? episodes : episodes.slice(0, EPISODE_PAGE);
   const currentSeason = seasons.find((s) => s.season_number === season) ?? null;
@@ -613,7 +669,18 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
           <>
             <ul className="tv-episodes">
               {visibleEpisodes.map((ep) => (
-                <EpisodeRow key={ep.id} ep={ep} fallbackStill={fallbackStill} />
+                <EpisodeRow
+                  key={ep.id}
+                  ep={ep}
+                  fallbackStill={fallbackStill}
+                  onPlay={() =>
+                    setStreamTarget({
+                      season: season ?? defaultSeason ?? 1,
+                      episode: ep.episode_number,
+                      episodeTitle: ep.name,
+                    })
+                  }
+                />
               ))}
             </ul>
             {!showAll && episodes.length > EPISODE_PAGE && (
@@ -703,6 +770,7 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   const mainInfo = detailsFailed ? failedBody : detailsLoading ? loadingBody : (
     <>
       {trailerNode}
+      {watchNowNode}
       {isMobile && whereButton}
       {isMobile && wherePanel}
       {nextNode}
@@ -731,6 +799,29 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
                 onClose={() => setPlayerKey(null)}
                 zIndex={zIndex + 100}
                 videos={trailerHere?.videos}
+              />
+            )}
+          </AnimatePresence>
+
+          {/* Fullscreen frameXTV stream player overlay */}
+          <AnimatePresence>
+            {streamTarget && show && (
+              <StreamPlayerOverlay
+                tmdbId={id}
+                title={show.name}
+                year={show.first_air_year ?? seed?.year}
+                anilistId={id === 37854 ? 21 : undefined}
+                poster={show.poster_path ? posterUrl(show.poster_path, "w780") : undefined}
+                kind="tv"
+                isAnime={isAnime}
+                season={streamTarget.season}
+                episode={streamTarget.episode}
+                episodeTitle={streamTarget.episodeTitle}
+                seasons={seasons}
+                episodes={episodes}
+                onSelectEpisode={(s, e, epName) => setStreamTarget({ season: s, episode: e, episodeTitle: epName })}
+                onClose={() => setStreamTarget(null)}
+                zIndex={zIndex + 100}
               />
             )}
           </AnimatePresence>

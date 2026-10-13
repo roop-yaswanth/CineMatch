@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { backendHeaders } from "@/lib/backendHeaders";
 import { clientIp, createRateLimiter } from "@/lib/rate-limit";
 import { isBlockedCountry } from "@/lib/geo";
 
 const HF_API_URL = process.env.HF_API_URL ?? "http://localhost:8000";
-const HF_TOKEN = process.env.HF_TOKEN ?? "";
 const MAX_BODY_BYTES = 1_000_000; // 1 MB hard cap on bodies forwarded upstream
 
 // Login is the most abuse-prone path (credential stuffing / enumeration). Cap
@@ -70,7 +70,7 @@ async function proxy(
     if (v) headers[name] = v;
   }
   if (!headers["content-type"]) headers["content-type"] = "application/json";
-  if (HF_TOKEN) headers["authorization"] = `Bearer ${HF_TOKEN}`;
+  Object.assign(headers, backendHeaders()); // HF token + proxy secret
   const authToken = req.cookies.get("auth_token")?.value || req.headers.get("x-auth-token");
   if (authToken) headers["x-auth-token"] = authToken;
 

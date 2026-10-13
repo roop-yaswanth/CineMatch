@@ -1,23 +1,84 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { isBlockedCountry } from "@/lib/geo";
+import { GATE_COOKIE, hasGatePass } from "@/lib/siteGate";
+import { GATE_HEADER } from "@/lib/gateClient";
 
 /**
  * Server-side route gate
  */
 const PROTECTED = ["/dashboard", "/onboarding", "/your-likes", "/search", "/explore"];
 
-export function proxy(req: NextRequest) {
+/**
+ * Reachable without the site passcode. Exact paths only — never prefixes or
+ * "anything ending in .png", which would let `/person/1.png` or
+ * `/api/x.json` slip past. Legal pages stay public (Google sign-in requires
+ * the privacy policy to be reachable); the cron route has its own secret.
+ */
+const PUBLIC_PATHS = new Set([
+  "/gate",
+  "/api/gate",
+  "/api/cron",
+  "/privacy",
+  "/terms",
+  "/unavailable",
+  "/robots.txt",
+  "/sitemap.xml",
+  "/manifest.json",
+  "/sw.js",
+  "/favicon.ico",
+]);
+/** Top-level files from /public (icons, logo, placeholders): one path
+ *  segment, image/font types only. */
+const PUBLIC_ASSET = /^\/[A-Za-z0-9._-]+\.(?:png|jpe?g|svg|ico|webp|avif|woff2?)$/;
+
+function noStore(res: NextResponse): NextResponse {
+  res.headers.set("Cache-Control", "no-store");
+  return res;
+}
+
+export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  const isApi = pathname === "/api" || pathname.startsWith("/api/");
+  const isPublic = PUBLIC_PATHS.has(pathname) || PUBLIC_ASSET.test(pathname);
 
   // Not offered in CN/RU (see src/lib/geo.ts). 451 = Unavailable For Legal
-  // Reasons; the legal pages stay reachable (excluded in the matcher).
-  if (isBlockedCountry(req.headers.get("x-vercel-ip-country"))) {
+  // Reasons. API routes answer 451 themselves; public pages stay readable.
+  if (!isApi && !isPublic && isBlockedCountry(req.headers.get("x-vercel-ip-country"))) {
     const url = req.nextUrl.clone();
     url.pathname = "/unavailable";
     url.search = "";
     return NextResponse.rewrite(url, { status: 451 });
   }
+
+  // Site-wide passcode gate (src/lib/siteGate.ts): before Google sign-in,
+  // before everything. Pages go to /gate; API calls get a marked 401.
+  const passed = await hasGatePass(req.cookies.get(GATE_COOKIE)?.value);
+  if (pathname === "/gate") {
+    // The passcode page itself: show it, or skip it once through.
+    if (!passed) return noStore(NextResponse.next());
+    const url = req.nextUrl.clone();
+    url.pathname = "/";
+    url.search = "";
+    return noStore(NextResponse.redirect(url));
+  }
+  if (isPublic) return NextResponse.next();
+  if (!passed) {
+    if (isApi) {
+      // Marked, so the client never mistakes it for an expired sign-in.
+      return NextResponse.json(
+        { error: "PASSCODE_REQUIRED" },
+        { status: 401, headers: { "Cache-Control": "no-store", [GATE_HEADER]: "required" } }
+      );
+    }
+    const url = req.nextUrl.clone();
+    url.pathname = "/gate";
+    url.search = "";
+    if (pathname !== "/") url.searchParams.set("next", `${pathname}${req.nextUrl.search}`);
+    return noStore(NextResponse.redirect(url));
+  }
+  if (isApi) return NextResponse.next();
+
   const cmAuth = req.cookies.get("cm_auth")?.value;
   const signedIn = Boolean(cmAuth);
 
@@ -51,9 +112,8 @@ export function proxy(req: NextRequest) {
 }
 
 export const config = {
-  // Every page except framework assets, API routes (they check the country
-  // themselves), static files, and the pages a blocked visitor may still read.
-  matcher: [
-    "/((?!_next/|api/|unavailable|privacy|terms|about|sw\\.js|manifest\\.json|robots\\.txt|sitemap\\.xml|.*\\.(?:png|jpg|jpeg|svg|ico|webp|avif|js|css|txt|xml|json|woff2?)$).*)",
-  ],
+  // Everything except Next.js's own build output (/_next: hashed JS/CSS
+  // chunks, the image optimizer, dev HMR — code, never user data). What is
+  // public beyond that is decided above, by exact path.
+  matcher: ["/((?!_next/).*)"],
 };

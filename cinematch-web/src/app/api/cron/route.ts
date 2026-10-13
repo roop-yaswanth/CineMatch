@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { backendHeaders } from "@/lib/backendHeaders";
 
 
 function authorized(req: Request, cronSecret: string): boolean {
@@ -21,14 +22,12 @@ export async function GET(req: Request) {
 
   try {
     const hfApiUrl = process.env.HF_API_URL;
-    const hfToken = process.env.HF_TOKEN ?? '';
 
     if (!hfApiUrl) {
       return NextResponse.json({ error: 'HF_API_URL is not defined in environment variables' }, { status: 500 });
     }
 
-    const pingHeaders: Record<string, string> = {};
-    if (hfToken) pingHeaders['authorization'] = `Bearer ${hfToken}`;
+    const pingHeaders = backendHeaders();
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15_000);
