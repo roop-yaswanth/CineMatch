@@ -115,7 +115,7 @@ export function VideoPlayer({
       <iframe
         src={src}
         className="w-full h-full border-0 block"
-        sandbox="allow-scripts allow-presentation"
+        sandbox="allow-scripts allow-same-origin allow-presentation"
         allow="autoplay; fullscreen; picture-in-picture"
         allowFullScreen
         // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -427,7 +427,7 @@ export function StreamPlayerOverlay({
             src={embedSrc}
             title={title}
             style={{ width: "100%", height: "100%", border: "none", display: "block" }}
-            sandbox="allow-scripts allow-presentation"
+            sandbox="allow-scripts allow-same-origin allow-presentation"
             allow="autoplay; fullscreen; picture-in-picture"
             allowFullScreen
             // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -762,7 +762,7 @@ export function StreamPlayerOverlay({
               border: "none",
               display: "block",
             }}
-            sandbox="allow-scripts allow-presentation"
+            sandbox="allow-scripts allow-same-origin allow-presentation"
             allow="autoplay; fullscreen; picture-in-picture"
             allowFullScreen
             referrerPolicy="origin"
