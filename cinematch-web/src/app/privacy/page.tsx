@@ -106,10 +106,6 @@ export default function PrivacyPage() {
       <h2>Cookies and device storage</h2>
       <ul>
         <li>
-          <code>cm_gate</code>: an httpOnly pass showing this device entered the site
-          passcode (30 days). It holds no personal data.
-        </li>
-        <li>
           <code>auth_token</code>: an httpOnly, Secure sign-in credential (7 days).
         </li>
         <li>

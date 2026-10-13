@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { backendHeaders } from "@/lib/backendHeaders";
 import { getGenreMap, tmdbCacheHeaders } from "@/lib/tmdb-server";
+import { guardPublicApi } from "@/lib/tmdb-guard";
 
 const TMDB_BEARER = process.env.TMDB_BEARER_TOKEN || "";
 const TMDB_HEADERS = {
@@ -110,6 +111,8 @@ interface TmdbMovie {
  *   region    — ISO 3166-1 country code (e.g. "IN", "US")
  */
 export async function GET(req: NextRequest) {
+  const blocked = guardPublicApi(req);
+  if (blocked) return blocked;
   if (!TMDB_BEARER) {
     return NextResponse.json({ results: [], epoch: heroEpoch() });
   }

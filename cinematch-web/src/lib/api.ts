@@ -15,8 +15,6 @@
  * to the new layered implementations where possible, re-exporting for compatibility.
  * ──────────────────────────────────────────────────────────── */
 
-import { GateRequiredError, goToGate, isGateResponse } from "@/lib/gateClient";
-
 const API_BASE = "";
 // 6s threshold — HuggingFace free-tier Spaces hibernate when inactive.
 // If response time exceeds 5-7s, we abort early to prevent showing a broken/stuck dashboard.
@@ -116,11 +114,6 @@ async function request<T>(
         throw new ServerSleepingError();
       }
 
-      if (isGateResponse(res)) {
-        goToGate();
-        throw new GateRequiredError();
-      }
-
       if (!res.ok) {
         const text = await res.text();
         if (text.includes("SERVER_SLEEPING") || text.includes("Upstream unavailable")) {
@@ -153,7 +146,6 @@ async function request<T>(
       return res.json();
     } catch (err) {
       clearTimeout(timeoutId);
-      if (err instanceof GateRequiredError) throw err;
 
       if (attempt < maxRetries) {
         await new Promise((r) => setTimeout(r, options?.retryDelay ?? 2000));

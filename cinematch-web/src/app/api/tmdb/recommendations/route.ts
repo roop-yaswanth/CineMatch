@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getGenreMap, parseTmdbId, tmdbCacheHeaders } from "@/lib/tmdb-server";
+import { guardPublicApi } from "@/lib/tmdb-guard";
 
 const TMDB_BEARER = process.env.TMDB_BEARER_TOKEN || "";
 const TMDB_HEADERS = {
@@ -28,6 +29,8 @@ const ANIMATION_GENRE_ID = 16;
 const FAMILY_GENRE_ID = 10751;
 
 export async function GET(req: NextRequest) {
+  const blocked = guardPublicApi(req);
+  if (blocked) return blocked;
   const id = parseTmdbId(req.nextUrl.searchParams.get("id"));
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   if (!TMDB_BEARER) return NextResponse.json({ results: [] }, { status: 200 });

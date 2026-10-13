@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseBoundedInt, parseTmdbId, tmdbCacheHeaders } from "@/lib/tmdb-server";
+import { guardPublicApi } from "@/lib/tmdb-guard";
 import type { TvSeasonDetails } from "@/lib/tv";
 
 const TMDB_BEARER = process.env.TMDB_BEARER_TOKEN || "";
@@ -30,6 +31,8 @@ interface RawSeason {
 
 /** One season's episode list for the in-app show page. */
 export async function GET(req: NextRequest) {
+  const blocked = guardPublicApi(req);
+  if (blocked) return blocked;
   const id = parseTmdbId(req.nextUrl.searchParams.get("id"));
   // Season 0 is "Specials"; long-running anime can pass a hundred seasons.
   const season = parseBoundedInt(req.nextUrl.searchParams.get("season"), 0, 500, -1);

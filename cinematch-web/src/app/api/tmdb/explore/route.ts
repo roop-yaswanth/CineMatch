@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getGenreMap, parseBoundedInt, REGION_TO_ISO, tmdbCacheHeaders } from "@/lib/tmdb-server";
+import { guardPublicApi } from "@/lib/tmdb-guard";
 
 const TMDB_BEARER = process.env.TMDB_BEARER_TOKEN || "";
 const TMDB_HEADERS = {
@@ -33,6 +34,8 @@ interface TmdbMovie {
 }
 
 export async function GET(req: NextRequest) {
+  const blocked = guardPublicApi(req);
+  if (blocked) return blocked;
   const category = req.nextUrl.searchParams.get("category") || "popular";
   const page = String(parseBoundedInt(req.nextUrl.searchParams.get("page"), 1, 500, 1));
   // Region: only allow a tight allow-list of keys (REGION_TO_ISO). Anything

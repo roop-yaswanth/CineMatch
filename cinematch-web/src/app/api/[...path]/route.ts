@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { backendHeaders } from "@/lib/backendHeaders";
+import { backendHeaders, clientIpHeader } from "@/lib/backendHeaders";
 import { clientIp, createRateLimiter } from "@/lib/rate-limit";
 import { isBlockedCountry } from "@/lib/geo";
 
@@ -70,7 +70,7 @@ async function proxy(
     if (v) headers[name] = v;
   }
   if (!headers["content-type"]) headers["content-type"] = "application/json";
-  Object.assign(headers, backendHeaders()); // HF token + proxy secret
+  Object.assign(headers, backendHeaders(clientIpHeader(req))); // HF token + proxy secret + visitor IP
   const authToken = req.cookies.get("auth_token")?.value || req.headers.get("x-auth-token");
   if (authToken) headers["x-auth-token"] = authToken;
 

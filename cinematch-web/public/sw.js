@@ -3,7 +3,8 @@
  *
  * Strategies:
  *  - TMDB Poster Images: Stale-while-revalidate (long-lived cache)
- *  - API Calls (/api/*): Network-first with short-lived cache fallback
+ *  - Public API Calls (CACHEABLE_API): Network-first with short-lived cache fallback.
+ *    Personal endpoints (history, account export, auth, ...) are never cached.
  *  - Next.js RSC Requests (_rsc query or RSC header): Network-only (never cached)
  *  - HTML Navigation Requests: Network-first with offline shell fallback
  *  - Static Assets (_next/static/*, manifest, icons): Cache-first
@@ -11,10 +12,22 @@
  * Session & Auth management is handled on the client via SessionContext.
  */
 
-const CACHE_VERSION = "26.10.13.1";
+const CACHE_VERSION = "26.10.13.2";
 const SHELL_CACHE = `cinematch-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `cinematch-images-${CACHE_VERSION}`;
 const API_CACHE = `cinematch-api-${CACHE_VERSION}`;
+
+// API paths whose answer is identical for every visitor, so keeping a copy for
+// the offline fallback leaks nothing. Allow-list on purpose: Cache Storage is
+// keyed by URL only (not by user), so anything personal (/api/history,
+// /api/account/export, /api/auth, ...) must never land there, and a new
+// endpoint is uncached until someone decides it is public.
+const CACHEABLE_API = [
+  "/api/tmdb", // also /api/tmdb-trailer and /api/tmdb-watch-providers
+  "/api/search", // also /api/search/multi
+  "/api/imdb/",
+  "/api/movies/similar",
+];
 
 // Static shell assets — DO NOT include "/" as it is a dynamic redirect route that causes TypeError: Failed to fetch in cache.addAll
 const SHELL_ASSETS = [
@@ -72,9 +85,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // API calls — network first, fall back to short-lived cache (5 min)
+  // API calls — public ones: network first, fall back to short-lived cache
+  // (5 min). Everything else under /api/ goes straight to the network.
   if (url.pathname.startsWith("/api/")) {
-    event.respondWith(networkFirstWithCache(request, API_CACHE, 5 * 60));
+    if (CACHEABLE_API.some((p) => url.pathname.startsWith(p))) {
+      event.respondWith(networkFirstWithCache(request, API_CACHE, 5 * 60));
+    }
     return;
   }
 
@@ -137,7 +153,9 @@ async function networkFirstWithCache(request, cacheName, maxAgeSeconds) {
   const cache = await caches.open(cacheName);
   try {
     const response = await fetch(request);
-    if (response.ok) {
+    // Honour the server: a response marked no-store/private is never kept.
+    const cacheControl = response.headers.get("cache-control") || "";
+    if (response.ok && !/no-store|private/i.test(cacheControl)) {
       const headers = new Headers(response.headers);
       headers.set("x-cached-at", Date.now().toString());
       const cloned = new Response(response.clone().body, {

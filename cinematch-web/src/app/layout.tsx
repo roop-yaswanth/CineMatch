@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
+import { headers } from "next/headers";
 import { Inter } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
@@ -97,9 +98,12 @@ export const viewport: Viewport = {
   themeColor: "#050507",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  // CSP nonce minted per request in src/proxy.ts. The inline scripts below
+  // carry it, so script-src can stay free of 'unsafe-inline'.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="en" className={`${inter.variable}`} suppressHydrationWarning>
       <body className={`${inter.className} ${inter.variable} bg-[var(--color-bg)] text-[var(--color-text-primary)] antialiased min-h-[100dvh] flex flex-col`}>
@@ -115,6 +119,7 @@ export default function RootLayout({
             globals.css). Chrome/Edge/Firefox tabs on iOS keep their own
             toolbar there and are left alone. */}
         <script
+          nonce={nonce}
           dangerouslySetInnerHTML={{
             __html: `
               (function () {
@@ -189,6 +194,7 @@ export default function RootLayout({
             pins stale CSS/JS indefinitely. In development, remove any worker
             and its caches left over from earlier sessions. */}
         <script
+          nonce={nonce}
           dangerouslySetInnerHTML={{
             __html:
               process.env.NODE_ENV === "production"

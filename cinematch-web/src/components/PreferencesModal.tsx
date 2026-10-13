@@ -7,7 +7,6 @@ import { REGION_OPTIONS, AGE_GROUP_OPTIONS } from "@/lib/api";
 import { LANGUAGES, GENRES } from "@/lib/preferences";
 import PrivacyControls from "@/components/PrivacyControls";
 import { setShowsInApp, useShowsInApp } from "@/lib/tv";
-import { watchNowButton } from "@/lib/deviceFlag";
 
 interface Preferences {
   languages: string[];
@@ -28,7 +27,6 @@ interface Props {
 export default function PreferencesModal({ preferences, onUpdate, onClose, mode }: Props) {
   const [localPrefs, setLocalPrefs] = useState<Preferences>(preferences);
   const showsInApp = useShowsInApp();
-  const watchNow = watchNowButton.useFlag();
 
   const toggle = useCallback((field: "languages" | "genres", value: string) => {
     setLocalPrefs((prev) => {
@@ -110,12 +108,6 @@ export default function PreferencesModal({ preferences, onUpdate, onClose, mode 
                 description="See series, anime and cartoons here, with every season and episode, instead of opening TMDB in a new tab."
                 on={showsInApp}
                 onChange={setShowsInApp}
-              />
-              <DisplaySwitch
-                title="Show Watch now button"
-                description="Adds a Watch now button under Watch trailer on movie and show pages."
-                on={watchNow}
-                onChange={watchNowButton.set}
               />
             </div>
           </section>

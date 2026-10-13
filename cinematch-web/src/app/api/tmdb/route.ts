@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseTmdbId, tmdbCacheHeaders } from "@/lib/tmdb-server";
+import { guardPublicApi } from "@/lib/tmdb-guard";
 
 const TMDB_BEARER = process.env.TMDB_BEARER_TOKEN || "";
 const TMDB_HEADERS = {
@@ -21,6 +22,8 @@ async function fetchTmdbEntity(kind: "movie" | "tv", tmdbId: string) {
 }
 
 export async function GET(req: NextRequest) {
+  const blocked = guardPublicApi(req, "art");
+  if (blocked) return blocked;
   const tmdbIdNum = parseTmdbId(req.nextUrl.searchParams.get("id"));
   if (!tmdbIdNum) {
     return NextResponse.json({ error: "Invalid id" }, { status: 400 });

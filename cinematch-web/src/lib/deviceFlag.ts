@@ -44,6 +44,3 @@ export function createDeviceFlag(key: string, defaultOn: boolean) {
 
   return { read, set, useFlag };
 }
-
-/** "Watch now" under the trailer button on movie/show pages (on by default). */
-export const watchNowButton = createDeviceFlag("cm_watch_now_button", true);

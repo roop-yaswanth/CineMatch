@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseTmdbId, tmdbCacheHeaders } from "@/lib/tmdb-server";
+import { guardPublicApi } from "@/lib/tmdb-guard";
 import type { TvShowDetails } from "@/lib/tv";
 
 const TMDB_BEARER = process.env.TMDB_BEARER_TOKEN || "";
@@ -92,6 +93,8 @@ function episodeRef(e?: RawEpisodeRef | null) {
  * Episodes are fetched per season on demand (/api/tmdb/tv/season).
  */
 export async function GET(req: NextRequest) {
+  const blocked = guardPublicApi(req);
+  if (blocked) return blocked;
   const id = parseTmdbId(req.nextUrl.searchParams.get("id"));
   if (!id) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   if (!TMDB_BEARER) return NextResponse.json({ error: "Unavailable" }, { status: 503 });

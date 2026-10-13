@@ -42,55 +42,15 @@ const nextConfig: NextConfig = {
 
   // Enforce strict security headers across the entire app
   async headers() {
-    const isDev = process.env.NODE_ENV === "development";
-
-    // Content Security Policy.
-    //   default-src 'self'         — only own origin by default.
-    //   script-src                 — Next.js needs inline bootstrap; framer-motion is fine with 'self'.
-    //                                'unsafe-eval' is added in dev only: React dev mode uses eval()
-    //                                for callstack reconstruction — it is never present in production.
-    //   style-src 'unsafe-inline'  — required because we use inline style={} extensively.
-    //   img-src                    — TMDB posters, http.cat error illustrations, IMDb/Amazon poster art.
-    //   frame-src youtube-nocookie — for trailer embeds.
-    //   connect-src                — fetch() targets: same-origin only (TMDB calls go through /api/*).
-    //   frame-ancestors 'none'     — modern equivalent of X-Frame-Options: DENY.
-    //   object-src 'none'          — no Flash / plugins.
-    //   base-uri 'self'            — block <base> tag injection.
-    //   form-action 'self'         — forms can only submit back to us.
-    //   upgrade-insecure-requests  — auto-rewrite any http: subresource to https:.
-    // https://accounts.google.com is allow-listed for Google Identity Services
-    // sign-in: the gsi/client script (script-src), the button stylesheet it
-    // injects (style-src), the button/One-Tap iframe (frame-src), and its
-    // token XHRs (connect-src).
-    const scriptSrc = isDev
-      // 'unsafe-eval' only in development — React dev mode needs it for
-      // callstack reconstruction; never shipped to production users.
-      ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://va.vercel-scripts.com https://accounts.google.com"
-      : "script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com https://accounts.google.com";
-
-    const csp = [
-      "default-src 'self'",
-      scriptSrc,
-      "style-src 'self' 'unsafe-inline' https://accounts.google.com",
-      "img-src 'self' data: blob: https://image.tmdb.org https://www.themoviedb.org https://http.cat https://m.media-amazon.com",
-      "font-src 'self' data:",
-      "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://accounts.google.com https://framextv.xyz https://*.framextv.xyz",
-      "connect-src 'self' https://image.tmdb.org https://vitals.vercel-insights.com https://va.vercel-scripts.com https://accounts.google.com",
-      "worker-src 'self'",
-      "frame-ancestors 'none'",
-      "object-src 'none'",
-      "base-uri 'self'",
-      "form-action 'self'",
-      "upgrade-insecure-requests",
-    ].join("; ");
-
+    // The Content Security Policy is NOT set here: it carries a per-request
+    // nonce, so src/proxy.ts builds it (src/lib/csp.ts) for every page.
     return [
       {
         source: "/(.*)",
         headers: [
-          // CSP supersedes X-Frame-Options via frame-ancestors, but we keep
-          // both because some bots/proxies only honor the older header.
-          { key: "Content-Security-Policy", value: csp },
+          // CSP (set in src/proxy.ts) supersedes X-Frame-Options via
+          // frame-ancestors, but we keep both because some bots/proxies only
+          // honor the older header.
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
@@ -103,22 +63,22 @@ const nextConfig: NextConfig = {
             value: [
               "accelerometer=()",
               "ambient-light-sensor=()",
-              "autoplay=(self \"https://www.youtube-nocookie.com\" \"https://www.youtube.com\" \"https://framextv.xyz\")",
+              "autoplay=(self \"https://www.youtube-nocookie.com\" \"https://www.youtube.com\")",
               "battery=()",
               "browsing-topics=()",
               "camera=()",
               "compute-pressure=()",
               "display-capture=()",
               "document-domain=()",
-              "encrypted-media=(self \"https://www.youtube-nocookie.com\" \"https://www.youtube.com\" \"https://framextv.xyz\")",
-              "fullscreen=(self \"https://www.youtube-nocookie.com\" \"https://www.youtube.com\" \"https://framextv.xyz\")",
+              "encrypted-media=(self \"https://www.youtube-nocookie.com\" \"https://www.youtube.com\")",
+              "fullscreen=(self \"https://www.youtube-nocookie.com\" \"https://www.youtube.com\")",
               "geolocation=()",
               "gyroscope=()",
               "magnetometer=()",
               "microphone=()",
               "midi=()",
               "payment=()",
-              "picture-in-picture=(self \"https://www.youtube-nocookie.com\" \"https://www.youtube.com\" \"https://framextv.xyz\")",
+              "picture-in-picture=(self \"https://www.youtube-nocookie.com\" \"https://www.youtube.com\")",
               "publickey-credentials-get=()",
               "screen-wake-lock=()",
               "sync-xhr=()",

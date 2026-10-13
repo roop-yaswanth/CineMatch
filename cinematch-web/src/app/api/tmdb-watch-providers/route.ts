@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseTmdbId } from "@/lib/tmdb-server";
+import { guardPublicApi } from "@/lib/tmdb-guard";
 
 const TMDB_BEARER = process.env.TMDB_BEARER_TOKEN || "";
 const TMDB_HEADERS = {
@@ -29,6 +30,8 @@ export type WatchProvidersResponse = {
 };
 
 export async function GET(req: NextRequest): Promise<NextResponse<WatchProvidersResponse>> {
+  const blocked = guardPublicApi(req);
+  if (blocked) return NextResponse.json({ id: 0, results: {} }, { status: blocked.status, headers: blocked.headers });
   const tmdbId = parseTmdbId(req.nextUrl.searchParams.get("id"));
   if (!tmdbId) {
     return NextResponse.json({ id: 0, results: {} }, { status: 400 });

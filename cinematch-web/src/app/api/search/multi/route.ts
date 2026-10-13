@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { backendHeaders } from "@/lib/backendHeaders";
+import { backendHeaders, clientIpHeader } from "@/lib/backendHeaders";
 import { getGenreMap, sanitizeQuery, tmdbCacheHeaders } from "@/lib/tmdb-server";
 import { clientIp, createRateLimiter } from "@/lib/rate-limit";
 
@@ -166,10 +166,10 @@ interface MergedMovieItem {
   imdb_url?: string;
 }
 
-async function searchImdb(q: string): Promise<ImdbSearchResult[]> {
+async function searchImdb(q: string, ipHeader: Record<string, string>): Promise<ImdbSearchResult[]> {
   try {
     const url = `${HF_API_URL}/api/imdb/search?q=${encodeURIComponent(q)}&limit=8`;
-    const headers = backendHeaders({ "Content-Type": "application/json" });
+    const headers = backendHeaders({ "Content-Type": "application/json", ...ipHeader });
     const res = await fetch(url, { headers });
     if (!res.ok) return [];
     const data = await res.json();
@@ -179,12 +179,12 @@ async function searchImdb(q: string): Promise<ImdbSearchResult[]> {
   }
 }
 
-async function searchDbMovies(q: string, limit: number, langCode?: string | null): Promise<DbMovieResult[]> {
+async function searchDbMovies(q: string, limit: number, ipHeader: Record<string, string>, langCode?: string | null): Promise<DbMovieResult[]> {
   try {
     const params = new URLSearchParams({ q, limit: String(limit) });
     if (langCode) params.set("language", langCode);
     const url = `${HF_API_URL}/api/search?${params.toString()}`;
-    const headers = backendHeaders({ "Content-Type": "application/json" });
+    const headers = backendHeaders({ "Content-Type": "application/json", ...ipHeader });
     const res = await fetch(url, { headers });
     if (!res.ok) return [];
     const data = await res.json();
@@ -260,17 +260,19 @@ export async function GET(req: NextRequest) {
   const rawQ = sanitizeQuery(req.nextUrl.searchParams.get("q"), 500);
   if (!rawQ) return NextResponse.json({ movies: [], tv: [], people: [] });
 
+  const ipHeader = clientIpHeader(req);
+
   // Detect and strip language keyword + year (e.g. "rebel telugu 2012" → query="rebel", lang="te", year=2012)
   const { cleanQuery: q, langCode, year } = extractLangFromQuery(rawQ);
 
   const [dbMovies, tmdbMovies, tmdbTv, tmdbPeople, genreMap, imdbMovies] = await Promise.all([
-    searchDbMovies(q, 20, langCode),
+    searchDbMovies(q, 20, ipHeader, langCode),
     searchTmdb("movie", q, langCode, year),
     searchTmdb("tv", q, langCode, year),
     // People search: still use full raw query so language/year words don't break actor lookups
     searchTmdb("person", rawQ),
     getGenreMap(),
-    searchImdb(q),
+    searchImdb(q, ipHeader),
   ]);
 
   // Merge movies: DB first, supplement with TMDB hits not already present
