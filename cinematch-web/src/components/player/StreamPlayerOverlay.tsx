@@ -309,7 +309,7 @@ export function StreamPlayerOverlay({
             justifyContent: "space-between",
             gap: "8px",
             // Installed iOS app draws under the status bar / Dynamic Island.
-            padding: "calc(10px + env(safe-area-inset-top, 0px)) 12px 10px",
+            padding: "calc(10px + var(--safe-top)) 12px 10px",
             flexShrink: 0,
             background: "rgba(5,7,10,0.92)",
             borderBottom: "1px solid rgba(255,255,255,0.08)",

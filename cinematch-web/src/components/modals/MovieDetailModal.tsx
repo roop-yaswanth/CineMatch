@@ -1250,7 +1250,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
               aria-label={showWatchProviders ? "Close watch providers" : "Close"}
               style={{
                 position: "absolute",
-                top: isMobile ? "calc(env(safe-area-inset-top) + 16px)" : "22px",
+                top: isMobile ? "calc(var(--safe-top) + 16px)" : "22px",
                 right: "22px",
                 zIndex: 30,
                 width: "36px",
@@ -1290,7 +1290,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
             >
               {isMobile ? (
 
-                <div style={{ padding: "calc(env(safe-area-inset-top) + 20px) 18px 36px", display: "flex", flexDirection: "column", gap: "16px" }}>
+                <div style={{ padding: "calc(var(--safe-top) + 20px) 18px 36px", display: "flex", flexDirection: "column", gap: "16px" }}>
                   {/* Top 2-Column Header: Poster on Left, Title/Meta/Genres on Right */}
                   <div style={{ display: "flex", gap: "14px", alignItems: "flex-start" }}>
                     {/* Left: Clean unclipped Poster */}

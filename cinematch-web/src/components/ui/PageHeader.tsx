@@ -61,7 +61,7 @@ export default function PageHeader({
         zIndex: 40,
         // Keep the header row below the iOS notch/status bar when the PWA
         // runs standalone with a translucent status bar. 0 in normal Safari.
-        paddingTop: "env(safe-area-inset-top, 0px)",
+        paddingTop: "var(--safe-top)",
       }}
     >
       <div

@@ -73,7 +73,7 @@ export default function OnboardingPreferencesStep({
       style={{
         position: "fixed", inset: 0, display: "flex", flexDirection: "column",
         alignItems: "center", fontFamily: "var(--font-sans)",
-        padding: "calc(env(safe-area-inset-top, 0px) + 18px) 20px calc(env(safe-area-inset-bottom, 0px) + 18px)",
+        padding: "calc(var(--safe-top) + 18px) 20px calc(env(safe-area-inset-bottom, 0px) + 18px)",
         overflow: "hidden",
       }}
     >

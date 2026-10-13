@@ -403,7 +403,7 @@ export default function RecommendationsView({
                 left: "50%",
                 // Top-centre HUD slot: the bottom of the screen belongs to
                 // toasts and the tab bar, so status never stacks on them.
-                top: "calc(68px + env(safe-area-inset-top))",
+                top: "calc(68px + var(--safe-top))",
                 translate: "-50% 0",
                 zIndex: 90,
                 display: "inline-flex",

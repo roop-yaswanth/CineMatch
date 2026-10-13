@@ -519,24 +519,43 @@ body::before {
   mix-blend-mode: screen;
 }
 
-/* Status-bar band (installed app). The page draws under the status bar /
-   camera cutout, so content scrolling up used to pass behind the camera.
-   Like native apps, keep a frosted strip there at all times so nothing is
-   ever readable or "tappable" under it. Height is the inset itself: 0 in a
-   browser tab, so it only exists where the OS overlays the page. Sits above
-   sheets and the show viewer (≤1200) but below the first-run tour. */
-body::after {
-  content: "";
+/* ─── Top inset / status-bar band ─────────────
+   --safe-top is the ONE top inset every header, sheet and overlay pads
+   by (use it instead of env(safe-area-inset-top)).
+
+   iOS 26 (Safari tab and Home Screen app) ignores theme-color: its
+   status-bar area shows a blurred copy of whatever scrolls under it,
+   unless a fixed element touches the top edge, in which case it is filled
+   with that element's background-color. WebKit only accepts a REAL fixed
+   element (not a pseudo-element) that is full-width, has a plain opaque
+   background-color, no backdrop-filter, and is taller than 10px (thinner
+   counts as a hairline border and is skipped). So on iOS the inline
+   script in layout.tsx sets html[data-status-band] and the band is at
+   least 12px, and --safe-top grows with it so content starts below it.
+   Chrome/Edge tabs on iOS and every non-iOS browser are unaffected. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+
+:root[data-status-band] {
+  --safe-top: max(env(safe-area-inset-top, 0px), 12px);
+}
+
+.status-band {
+  display: none;
+}
+
+/* Specific enough to beat the body>* rule below (relative + z-index 1). */
+:root[data-status-band] body > .status-band {
+  display: block;
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  height: env(safe-area-inset-top, 0px);
+  height: var(--safe-top);
+  /* Above sheets and the show viewer (≤1200), below the first-run tour. */
   z-index: 1250;
-  pointer-events: none;
-  background: rgba(5, 5, 7, 0.72);
-  -webkit-backdrop-filter: blur(20px) saturate(1.6);
-  backdrop-filter: blur(20px) saturate(1.6);
+  background-color: #050507;
 }
 
 main,
@@ -1985,7 +2004,7 @@ a[role="button"]:active,
     display: flex !important;
     justify-content: flex-end !important;
     align-items: center !important;
-    padding: calc(16px + env(safe-area-inset-top, 0px)) var(--rail-x) 0 !important;
+    padding: calc(16px + var(--safe-top)) var(--rail-x) 0 !important;
     min-height: auto !important;
   }
 
@@ -2076,13 +2095,13 @@ a[role="button"]:active,
 }
 
 /* Skip link: invisible until keyboard-focused, then a clear pill at
-   top-left. Shown on :focus-visible only: iOS can land programmatic focus
-   on it (e.g. focus restored after a sheet closes) and plain :focus then
-   parked it under the status bar. The hidden offset includes the inset so
-   it stays fully off-screen in the installed app. */
+   top-left. Hidden off the LEFT edge (not above the top) and transparent:
+   Safari 26 paints/samples fixed elements just past the top edge into its
+   status-bar area, which showed this pill there. :focus-visible only, so
+   focus restored by script after a sheet closes never reveals it. */
 .skip-link {
   position: fixed;
-  top: calc(10px + env(safe-area-inset-top, 0px));
+  top: calc(10px + var(--safe-top));
   left: calc(10px + env(safe-area-inset-left, 0px));
   z-index: 1300;
   padding: 10px 16px;
@@ -2091,12 +2110,16 @@ a[role="button"]:active,
   color: #000;
   font-size: 13px;
   font-weight: 700;
-  transform: translateY(calc(-100% - 24px - env(safe-area-inset-top, 0px)));
-  transition: transform 160ms ease;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(calc(-100% - 40px - env(safe-area-inset-left, 0px)));
+  transition: transform 160ms ease, opacity 160ms ease;
 }
 
 .skip-link:focus-visible {
-  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
   outline: 2px solid var(--color-accent-strong);
   outline-offset: 2px;
 }
@@ -3468,7 +3491,7 @@ a[role="button"]:active,
   }
 
   .dash-topbar--floating .dash-topbar-inner {
-    padding-top: calc(12px + env(safe-area-inset-top, 0px));
+    padding-top: calc(12px + var(--safe-top));
     min-height: 64px;
   }
 
@@ -4515,7 +4538,14 @@ a[role="button"]:active,
        installed app the page draws under it, and the footage's top edge
        (plus iOS's status-bar blur) used to sit behind the camera. A margin,
        not padding, so every absolutely placed layer moves with the box. */
-    margin-top: env(safe-area-inset-top, 0px);
+    margin-top: var(--safe-top);
+  }
+
+  /* No parallax on phones: the copy sits in a tight box under the media,
+     so drifting the layer down pushed the title and buttons into the
+     first rail's heading while scrolling. */
+  .hero-parallax {
+    animation: none !important;
   }
 
   .hero-art {
@@ -4691,7 +4721,7 @@ a[role="button"]:active,
 }
 
 .tv-modal[data-mobile] .tv-close {
-  top: calc(env(safe-area-inset-top) + 16px);
+  top: calc(var(--safe-top) + 16px);
 }
 
 .tv-modal-scroll {
@@ -4711,7 +4741,7 @@ a[role="button"]:active,
 
 .tv-modal[data-mobile] .tv-modal-body {
   gap: 18px;
-  padding: calc(env(safe-area-inset-top) + 20px) 18px calc(40px + env(safe-area-inset-bottom));
+  padding: calc(var(--safe-top) + 20px) 18px calc(40px + env(safe-area-inset-bottom));
 }
 
 .tv-poster {

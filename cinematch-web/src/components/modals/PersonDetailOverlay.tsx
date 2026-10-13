@@ -99,7 +99,7 @@ export function PersonDetailOverlay({ personId, onClose, onSelectMovie, zIndex =
           position: "sticky",
           top: 0,
           zIndex: 40,
-          paddingTop: "env(safe-area-inset-top, 0px)",
+          paddingTop: "var(--safe-top)",
           background: "rgba(14, 16, 22, 0.75)",
           backdropFilter: "blur(24px) saturate(1.8)",
           WebkitBackdropFilter: "blur(24px) saturate(1.8)",

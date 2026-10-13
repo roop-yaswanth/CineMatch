@@ -57,7 +57,7 @@ export function PageHeader({
       position: sticky ? "sticky" : "relative",
       top: 0,
       zIndex: 40,
-      paddingTop: "env(safe-area-inset-top, 0px)",
+      paddingTop: "var(--safe-top)",
       width: "100%",
     },
     headerVariants[variant],

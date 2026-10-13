@@ -162,7 +162,7 @@ export default function OnboardingRatingStep({
       <div className="onboarding-rating-layout" style={{
         display: "flex", flexDirection: "column", alignItems: "center",
         position: "fixed", inset: 0,
-        padding: "calc(env(safe-area-inset-top, 0px) + clamp(12px, 2vh, 20px)) clamp(12px, 2vw, 20px) calc(env(safe-area-inset-bottom, 0px) + clamp(12px, 2vh, 20px))",
+        padding: "calc(var(--safe-top) + clamp(12px, 2vh, 20px)) clamp(12px, 2vw, 20px) calc(env(safe-area-inset-bottom, 0px) + clamp(12px, 2vh, 20px))",
         fontFamily: "var(--font-sans)", width: "100%", overflowY: "auto", overflowX: "hidden",
       }}>
         {/* Header */}

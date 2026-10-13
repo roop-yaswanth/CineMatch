@@ -139,7 +139,7 @@ export default function MobileSwipeTutorial({ onDismiss }: { onDismiss: () => vo
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
-        padding: "calc(env(safe-area-inset-top, 0px) + 20px) 24px calc(env(safe-area-inset-bottom, 0px) + 20px)",
+        padding: "calc(var(--safe-top) + 20px) 24px calc(env(safe-area-inset-bottom, 0px) + 20px)",
         fontFamily: "var(--font-sans)",
         touchAction: "none",
       }}
@@ -148,7 +148,7 @@ export default function MobileSwipeTutorial({ onDismiss }: { onDismiss: () => vo
       <div
         style={{
           position: "absolute",
-          top: "max(env(safe-area-inset-top, 0px) + 16px, 20px)",
+          top: "max(var(--safe-top) + 16px, 20px)",
           left: "20px",
           right: "20px",
           display: "flex",

@@ -139,7 +139,7 @@ export default function CollectionOverlay({ collection, onBack, onMovieClick, on
           position: "sticky",
           top: 0,
           zIndex: 10,
-          padding: "calc(18px + env(safe-area-inset-top, 0px)) clamp(20px, 4vw, 40px) 14px",
+          padding: "calc(18px + var(--safe-top)) clamp(20px, 4vw, 40px) 14px",
           display: "flex",
           alignItems: "center",
           gap: "14px",

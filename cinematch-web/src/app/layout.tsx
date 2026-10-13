@@ -103,27 +103,42 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${inter.variable}`} suppressHydrationWarning>
       <body className={`${inter.className} ${inter.variable} bg-[var(--color-bg)] text-[var(--color-text-primary)] antialiased min-h-[100dvh] flex flex-col`}>
-        {/* Installed Android PWA: viewport-fit=cover lets the page draw under
-            the status bar / camera cutout, but several Android builds report
-            env(safe-area-inset-top) as 0 there, so nothing reserves space and
-            the top UI lands under the camera. Fall back to viewport-fit=auto
-            so the OS itself keeps the page below the status bar. Runs before
-            any content paints. iOS keeps cover (its insets are reliable and
-            black-translucent needs it); browser tabs are untouched. */}
+        {/* Top-inset setup, before any content paints.
+            Android, installed app: viewport-fit=cover lets the page draw
+            under the status bar / camera cutout, but several Android builds
+            report env(safe-area-inset-top) as 0 there, so nothing reserved
+            space. Fall back to viewport-fit=auto so the OS keeps the page
+            below the status bar.
+            iOS (Home Screen app or Safari tab): flag html[data-status-band]
+            so the opaque .status-band below fills the status-bar area
+            instead of iOS 26's blur of the content under it (see
+            globals.css). Chrome/Edge/Firefox tabs on iOS keep their own
+            toolbar there and are left alone. */}
         <script
           dangerouslySetInnerHTML={{
             __html: `
               (function () {
                 try {
-                  if (!/Android/i.test(navigator.userAgent)) return;
-                  if (!matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) return;
-                  var m = document.querySelector('meta[name="viewport"]');
-                  if (m) m.setAttribute('content', m.getAttribute('content').replace(/viewport-fit=cover/, 'viewport-fit=auto'));
+                  var ua = navigator.userAgent;
+                  var installed = navigator.standalone === true ||
+                    matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+                  if (/Android/i.test(ua)) {
+                    if (!installed) return;
+                    var m = document.querySelector('meta[name="viewport"]');
+                    if (m) m.setAttribute('content', m.getAttribute('content').replace(/viewport-fit=cover/, 'viewport-fit=auto'));
+                    return;
+                  }
+                  var iOS = /iPhone|iPad|iPod/.test(ua) ||
+                    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+                  if (iOS && (installed || !/CriOS|EdgiOS|FxiOS|OPiOS/.test(ua))) {
+                    document.documentElement.setAttribute('data-status-band', '');
+                  }
                 } catch (e) {}
               })();
             `,
           }}
         />
+        <div className="status-band" aria-hidden="true" />
         {/* Organization + WebApplication structured data so search engines
             can render rich cards and connect this domain to the brand. */}
         <script
