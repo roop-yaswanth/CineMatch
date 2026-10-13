@@ -1,9 +1,22 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useMounted } from "@/lib/useMounted";
+
+/** True if the viewport is phone-sized (≤ 640 px wide). */
+function useIsMobile() {
+  const [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 640px)");
+    setMobile(mq.matches);
+    const handler = (e: MediaQueryListEvent) => setMobile(e.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+  return mobile;
+}
 
 export interface StreamEpisodeItem {
   id: number;
@@ -102,9 +115,12 @@ export function VideoPlayer({
       <iframe
         src={src}
         className="w-full h-full border-0 block"
-        sandbox="allow-scripts allow-same-origin allow-presentation"
+        sandbox="allow-scripts allow-presentation"
         allow="autoplay; fullscreen; picture-in-picture"
         allowFullScreen
+        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+        // @ts-ignore — non-standard but required on iOS to prevent native player hijack
+        playsInline
         title={title ? `${title} stream` : "frameXTV Stream Player"}
       />
     </div>
@@ -133,6 +149,7 @@ export function StreamPlayerOverlay({
   zIndex = 300,
 }: StreamPlayerOverlayProps) {
   const mounted = useMounted();
+  const isMobile = useIsMobile();
   const [animeMode, setAnimeMode] = useState<boolean>(Boolean(isAnime));
   const [showEpisodeDrawer, setShowEpisodeDrawer] = useState<boolean>(false);
 
@@ -160,7 +177,7 @@ export function StreamPlayerOverlay({
             setResolvedAnilistId(data.anilistId);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
       return () => {
         cancelled = true;
       };
@@ -246,6 +263,285 @@ export function StreamPlayerOverlay({
 
   if (!mounted) return null;
 
+  // ── Mobile layout ──────────────────────────────────────────────────
+  // On phones the 16:9 aspect-ratio box makes the player very short
+  // and clips frameXTV's own settings popups (Speed, Subtitles, etc.).
+  // Instead we fill the whole screen so the player has room to render
+  // its overlays. The header collapses to icon-only buttons.
+  if (isMobile) {
+    return createPortal(
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.18 }}
+        style={{
+          position: "fixed",
+          inset: 0,
+          zIndex,
+          background: "#000",
+          display: "flex",
+          flexDirection: "column",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Compact mobile header */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+            padding: "10px 12px",
+            flexShrink: 0,
+            background: "rgba(5,7,10,0.92)",
+            borderBottom: "1px solid rgba(255,255,255,0.08)",
+          }}
+        >
+          {/* Left: badge + title */}
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0, flex: 1 }}>
+            <span
+              style={{
+                fontSize: "9px",
+                fontWeight: 800,
+                letterSpacing: "0.08em",
+                textTransform: "uppercase",
+                padding: "3px 7px",
+                borderRadius: "5px",
+                background: animeMode
+                  ? "linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%)"
+                  : "linear-gradient(135deg, #e50914 0%, #b81d24 100%)",
+                color: "#fff",
+                flexShrink: 0,
+              }}
+            >
+              {animeMode ? (isTv ? "Anime" : "Anime") : isTv ? "TV" : "HD"}
+            </span>
+            <span
+              style={{
+                fontSize: "14px",
+                fontWeight: 700,
+                color: "#fff",
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
+              {isTv && activeSeason != null && activeEpisode != null
+                ? `${title} · S${activeSeason}E${activeEpisode}`
+                : title}
+            </span>
+          </div>
+
+          {/* Right: icon-only buttons */}
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+            {/* Anime server toggle */}
+            <button
+              type="button"
+              onClick={() => setAnimeMode((v) => !v)}
+              aria-label={animeMode ? "Switch to standard servers" : "Switch to Anime servers"}
+              title={animeMode ? "Switch to standard servers" : "Switch to Anime servers"}
+              style={{
+                width: "36px",
+                height: "36px",
+                borderRadius: "50%",
+                background: animeMode
+                  ? "linear-gradient(135deg, #ec4899 0%, #7c3aed 100%)"
+                  : "rgba(255,255,255,0.1)",
+                border: animeMode
+                  ? "1px solid rgba(236,72,153,0.5)"
+                  : "1px solid rgba(255,255,255,0.18)",
+                color: "#fff",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: "16px",
+                lineHeight: 1,
+              }}
+            >
+              {animeMode ? "⚡" : "🎌"}
+            </button>
+
+            {/* Episodes drawer toggle (TV only) */}
+            {isTv && episodes && episodes.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowEpisodeDrawer((v) => !v)}
+                aria-label="Episodes list"
+                title="Episodes"
+                style={{
+                  width: "36px",
+                  height: "36px",
+                  borderRadius: "50%",
+                  background: showEpisodeDrawer ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.1)",
+                  border: "1px solid rgba(255,255,255,0.18)",
+                  color: "#fff",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <line x1="8" y1="6" x2="21" y2="6" />
+                  <line x1="8" y1="12" x2="21" y2="12" />
+                  <line x1="8" y1="18" x2="21" y2="18" />
+                  <line x1="3" y1="6" x2="3.01" y2="6" />
+                  <line x1="3" y1="12" x2="3.01" y2="12" />
+                  <line x1="3" y1="18" x2="3.01" y2="18" />
+                </svg>
+              </button>
+            )}
+
+            {/* Close */}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close stream player"
+              style={{
+                width: "36px",
+                height: "36px",
+                borderRadius: "50%",
+                background: "rgba(255,255,255,0.1)",
+                border: "1px solid rgba(255,255,255,0.18)",
+                color: "#fff",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        {/* Full-height iframe — no aspect-ratio or overflow:hidden clipping */}
+        <div style={{ position: "relative", flex: 1, minHeight: 0, background: "#000" }}>
+          <iframe
+            key={embedSrc}
+            src={embedSrc}
+            title={title}
+            style={{ width: "100%", height: "100%", border: "none", display: "block" }}
+            sandbox="allow-scripts allow-presentation"
+            allow="autoplay; fullscreen; picture-in-picture"
+            allowFullScreen
+            // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+            // @ts-ignore
+            playsInline
+            referrerPolicy="origin"
+          />
+
+          {/* Episode drawer — full-height slide-in on mobile */}
+          <AnimatePresence>
+            {showEpisodeDrawer && isTv && episodes && (
+              <motion.div
+                initial={{ opacity: 0, x: "100%" }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: "100%" }}
+                transition={{ type: "spring", damping: 28, stiffness: 320 }}
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  background: "rgba(5, 7, 10, 0.97)",
+                  backdropFilter: "blur(16px)",
+                  WebkitBackdropFilter: "blur(16px)",
+                  zIndex: 20,
+                  display: "flex",
+                  flexDirection: "column",
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    padding: "14px 16px",
+                    borderBottom: "1px solid rgba(255,255,255,0.1)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <span style={{ fontSize: "14px", fontWeight: 700, color: "#fff" }}>
+                    {seasons && seasons.length > 1
+                      ? `Season ${activeSeason} of ${seasons.length}`
+                      : `Season ${activeSeason} Episodes`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowEpisodeDrawer(false)}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: "rgba(255,255,255,0.7)",
+                      cursor: "pointer",
+                      padding: "6px",
+                      fontSize: "18px",
+                    }}
+                  >
+                    ✕
+                  </button>
+                </div>
+                <div
+                  style={{
+                    flex: 1,
+                    overflowY: "auto",
+                    WebkitOverflowScrolling: "touch",
+                    padding: "8px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "6px",
+                  }}
+                >
+                  {episodes.map((ep) => {
+                    const isSelected = ep.episode_number === activeEpisode;
+                    return (
+                      <button
+                        key={ep.id}
+                        type="button"
+                        onClick={() => handlePickSpecificEpisode(ep.episode_number, ep.name)}
+                        style={{
+                          textAlign: "left",
+                          padding: "14px 14px",
+                          borderRadius: "12px",
+                          background: isSelected ? "rgba(229,9,20,0.2)" : "rgba(255,255,255,0.05)",
+                          border: isSelected ? "1px solid rgba(229,9,20,0.4)" : "1px solid rgba(255,255,255,0.08)",
+                          color: isSelected ? "#fff" : "rgba(255,255,255,0.85)",
+                          cursor: "pointer",
+                          transition: "all 120ms ease",
+                          touchAction: "manipulation",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                          <span style={{ fontSize: "14px", fontWeight: isSelected ? 700 : 500 }}>
+                            {ep.episode_number}. {ep.name}
+                          </span>
+                          {isSelected && (
+                            <span style={{ fontSize: "10px", color: "#e50914", fontWeight: 700, flexShrink: 0, marginLeft: "8px" }}>▶ PLAYING</span>
+                          )}
+                        </div>
+                        {ep.runtime && (
+                          <div style={{ fontSize: "12px", color: "rgba(255,255,255,0.45)", marginTop: "3px" }}>
+                            {ep.runtime} min
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </motion.div>,
+      document.body
+    );
+  }
+
+  // ── Desktop layout (unchanged) ──────────────────────────────────────
   return createPortal(
     <motion.div
       initial={{ opacity: 0 }}
@@ -314,8 +610,8 @@ export function StreamPlayerOverlay({
                   ? `Anime · S${activeSeason} E${activeEpisode}`
                   : "Anime · Movie"
                 : isTv && activeSeason != null && activeEpisode != null
-                ? `TV · S${activeSeason} E${activeEpisode}`
-                : "Movie · HD"}
+                  ? `TV · S${activeSeason} E${activeEpisode}`
+                  : "Movie · HD"}
             </span>
 
             {/* Title / Episode Title */}
@@ -466,7 +762,7 @@ export function StreamPlayerOverlay({
               border: "none",
               display: "block",
             }}
-            sandbox="allow-scripts allow-same-origin allow-presentation"
+            sandbox="allow-scripts allow-presentation"
             allow="autoplay; fullscreen; picture-in-picture"
             allowFullScreen
             referrerPolicy="origin"
