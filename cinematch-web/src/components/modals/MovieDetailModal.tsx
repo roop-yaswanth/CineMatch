@@ -9,6 +9,7 @@ import { pushBackHandler } from "@/lib/backStack";
 import { watchNowButton } from "@/lib/deviceFlag";
 import { StreamPlayerOverlay } from "@/components/player/StreamPlayerOverlay";
 import type { TrailerVideo } from "@/app/api/tmdb-trailer/route";
+import { holdHeroTrailers } from "@/lib/heroTrailerHold";
 
 const NOW_MS = new Date().getTime();
 
@@ -1683,6 +1684,9 @@ export function TrailerOverlay({
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, [onClose]);
+
+  // The dashboard hero's own players step aside while this one plays.
+  useEffect(() => holdHeroTrailers(), []);
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => {

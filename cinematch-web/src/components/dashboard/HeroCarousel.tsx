@@ -10,6 +10,7 @@ import { useBackdrop, usePoster, useTitleLogo } from "@/lib/usePoster";
 import HeroTrailer from "@/components/dashboard/HeroTrailer";
 import { emojiBurst } from "@/lib/emojiBurst";
 import { heroPalette, paletteSourceFor, type HeroPalette } from "@/lib/heroPalette";
+import { useHeroTrailersHeld } from "@/lib/heroTrailerHold";
 import { setTrailerConsent, useTrailerConsent } from "@/lib/privacy";
 
 const ROTATE_MS = 8000;
@@ -137,9 +138,12 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   const autoAllowed = trailerConsent === "granted";
   // With consent, the slides' players load and prime in the background
   // (see the trailer pool below) so hover/auto-start plays HD at once.
-  const warmTrailer = canPreview && autoAllowed;
+  // While a foreground trailer plays (detail modal), phones release the hero's
+  // own players: three 1080p players at once starve the one being watched.
+  const trailerHeld = useHeroTrailersHeld() && isTouch;
+  const warmTrailer = canPreview && autoAllowed && !trailerHeld;
   const previewActive =
-    canPreview && (manualPreview || (autoAllowed && (hoverIntent || autoIntent))) && !offscreen && !tabHidden;
+    canPreview && !trailerHeld && (manualPreview || (autoAllowed && (hoverIntent || autoIntent))) && !offscreen && !tabHidden;
 
   useEffect(() => () => {
     if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
