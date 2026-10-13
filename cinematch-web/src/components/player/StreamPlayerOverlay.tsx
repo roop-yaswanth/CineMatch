@@ -1,21 +1,25 @@
 "use client";
 
-import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useMounted } from "@/lib/useMounted";
 
-/** True if the viewport is phone-sized (≤ 640 px wide). */
+const MOBILE_QUERY = "(max-width: 640px)";
+
+function subscribeMobile(onChange: () => void) {
+  const mq = window.matchMedia(MOBILE_QUERY);
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+}
+
+/** True if the viewport is phone-sized (≤ 640 px wide). False on the server. */
 function useIsMobile() {
-  const [mobile, setMobile] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 640px)");
-    setMobile(mq.matches);
-    const handler = (e: MediaQueryListEvent) => setMobile(e.matches);
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
-  }, []);
-  return mobile;
+  return useSyncExternalStore(
+    subscribeMobile,
+    () => window.matchMedia(MOBILE_QUERY).matches,
+    () => false,
+  );
 }
 
 export interface StreamEpisodeItem {
@@ -304,7 +308,8 @@ export function StreamPlayerOverlay({
             alignItems: "center",
             justifyContent: "space-between",
             gap: "8px",
-            padding: "10px 12px",
+            // Installed iOS app draws under the status bar / Dynamic Island.
+            padding: "calc(10px + env(safe-area-inset-top, 0px)) 12px 10px",
             flexShrink: 0,
             background: "rgba(5,7,10,0.92)",
             borderBottom: "1px solid rgba(255,255,255,0.08)",

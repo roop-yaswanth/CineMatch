@@ -3445,7 +3445,7 @@ a[role="button"]:active,
   }
 
   .dash-topbar--floating .dash-topbar-inner {
-    padding-top: 12px;
+    padding-top: calc(12px + env(safe-area-inset-top, 0px));
     min-height: 64px;
   }
 
