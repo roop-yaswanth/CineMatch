@@ -95,6 +95,9 @@ export function VideoPlayer({
     query.set("autoplay", autoplay ? "1" : "0");
     query.set("muted", "0");
     query.set("controls", "1");
+    query.set("playsinline", "1");
+    query.set("inline", "1");
+    query.set("mobile", "0");
     src = `https://framextv.xyz/embed/anime?${query.toString()}`;
   } else {
     const base = isTv && season != null && episode != null
@@ -105,6 +108,9 @@ export function VideoPlayer({
     query.set("autoplay", autoplay ? "1" : "0");
     query.set("muted", "0");
     query.set("controls", "1");
+    query.set("playsinline", "1");
+    query.set("inline", "1");
+    query.set("mobile", "0");
     if (title) query.set("title", title);
     if (poster) query.set("poster", poster);
     src = `${base}?${query.toString()}`;
@@ -240,6 +246,9 @@ export function StreamPlayerOverlay({
       query.set("autoplay", "1");
       query.set("muted", "0");
       query.set("controls", "1");
+      query.set("playsinline", "1");
+      query.set("inline", "1");
+      query.set("mobile", "0");
       return `https://framextv.xyz/embed/anime?${query.toString()}`;
     }
 
@@ -251,6 +260,9 @@ export function StreamPlayerOverlay({
     query.set("autoplay", "1");
     query.set("muted", "0");
     query.set("controls", "1");
+    query.set("playsinline", "1");
+    query.set("inline", "1");
+    query.set("mobile", "0");
 
     const fullTitle = isTv && activeSeason != null && activeEpisode != null
       ? `${title} - S${activeSeason}E${activeEpisode}${activeEpTitle ? ` : ${activeEpTitle}` : ""}`
