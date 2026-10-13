@@ -120,14 +120,19 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   const canPreview = !reduceMotion && !saveData;
   const [hoverIntent, setHoverIntent] = useState(false);
   const [manualPreview, setManualPreview] = useState(false);
-  const [trailerPlaying, setTrailerPlaying] = useState(false);
+  const [trailerPlayingId, setTrailerPlayingId] = useState<number | null>(null);
   const [muted, setMuted] = useState(true);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Phones/tablets have no hover: once a slide has settled, its glimpse
   // starts on its own (muted).
-  const [isTouch] = useState(
-    () => typeof window !== "undefined" && window.matchMedia("(hover: none)").matches
-  );
+  const [isTouch, setIsTouch] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(hover: none)");
+    const update = () => setIsTouch(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
   const [autoIntent, setAutoIntent] = useState(false);
   // Hover/auto glimpses load YouTube without a click, so they wait for an
   // explicit opt-in (ePrivacy Art. 5(3)). Pressing Preview is itself an
@@ -150,12 +155,14 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   }, []);
 
   const handleHeroEnter = () => {
+    if (isTouch) return;
     setPaused(true);
     if (!canPreview || !autoAllowed || !window.matchMedia("(hover: hover)").matches) return;
     if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
     hoverTimerRef.current = setTimeout(() => setHoverIntent(true), PREVIEW_HOVER_MS);
   };
   const handleHeroLeave = () => {
+    if (isTouch) return;
     setPaused(false);
     if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
     hoverTimerRef.current = null;
@@ -170,6 +177,12 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
     setAutoIntent(false);
   }, []);
 
+  // Playback belongs to one title. A slide change must show its still on the
+  // very first render, even while the previous trailer is winding down.
+  const safeIndex = items.length > 0 ? Math.min(index, items.length - 1) : 0;
+  const movie = items[safeIndex];
+  const currentId = movie ? Number(recommendationId(movie)) : 0;
+  const trailerPlaying = trailerPlayingId === currentId;
   const rotationPaused = paused || focusWithin || offscreen || tabHidden || manualPreview || trailerPlaying;
 
   // The Preview / ▶ control does what it shows. A hover or auto-start that
@@ -209,10 +222,6 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
     preconnect("https://www.youtube.com");
     preconnect("https://i.ytimg.com");
   }, [warmTrailer]);
-
-  // Clamp index to valid bounds
-  const safeIndex = items.length > 0 ? Math.min(index, items.length - 1) : 0;
-  const movie = items[safeIndex];
 
   // Touch auto-preview: arm after the slide settles; re-arms per slide.
   useEffect(() => {
@@ -287,7 +296,6 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
     }
     return out;
   }, [canPreview, items, warmTrailer, previewActive, safeIndex, isTouch, primedIds]);
-  const currentId = movie ? Number(recommendationId(movie)) : 0;
   const noop = useCallback(() => {}, []);
 
   const goTo = useCallback(
@@ -334,6 +342,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   const touchStartYRef = useRef<number | null>(null);
 
   const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) return;
     setPaused(true);
     touchStartXRef.current = e.touches[0].clientX;
     touchStartYRef.current = e.touches[0].clientY;
@@ -352,16 +361,35 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
         goTo(safeIndex - 1); // Swiped right -> previous title
       }
     }
+    clearTouch();
+  };
+
+  const clearTouch = () => {
     touchStartXRef.current = null;
     touchStartYRef.current = null;
     // Touch has no "mouse leave": resume rotation once the finger lifts
-    // (it used to stay paused for the rest of the visit after one swipe).
+    // or the browser takes over a vertical scroll.
     setPaused(false);
   };
 
   if (items.length === 0) return null;
 
   const askConsent = canPreview && trailerConsent === null;
+  const slide = movie && (
+    <HeroSlide
+      key={recommendationId(movie)}
+      movie={movie}
+      priority={safeIndex === 0}
+      askTrailerConsent={askConsent}
+      trailerPlaying={trailerPlaying}
+      onPalette={onPalette}
+      onOpenDetail={onOpenDetail}
+      onWatchlist={handleWatchlistInternal}
+      onLike={(m) => handleActionInternal(m, "like")}
+      onAction={handleActionInternal}
+      staticOnTouch={isTouch}
+    />
+  );
 
   return (
     <>
@@ -395,6 +423,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
       onMouseLeave={handleHeroLeave}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={clearTouch}
     >
       {/* Parallax is a CSS scroll-driven animation (.hero-parallax), run by
           the compositor in step with the scroll. The old rAF version lagged
@@ -409,27 +438,17 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
             active={id === currentId && previewActive}
             warm={warmTrailer}
             muted={muted}
-            onPlayingChange={id === currentId ? setTrailerPlaying : noop}
+            onPlayingChange={id === currentId ? (playing) => {
+              setTrailerPlayingId((previous) => playing ? id : previous === id ? null : previous);
+            } : noop}
             onUnavailable={id === currentId ? handlePreviewUnavailable : undefined}
             onPrimed={() => markPrimed(id)}
           />
         ))}
-        <AnimatePresence mode="popLayout">
-          {movie && (
-            <HeroSlide
-              key={recommendationId(movie)}
-              movie={movie}
-              priority={safeIndex === 0}
-              askTrailerConsent={askConsent}
-              trailerPlaying={trailerPlaying}
-              onPalette={onPalette}
-              onOpenDetail={onOpenDetail}
-              onWatchlist={handleWatchlistInternal}
-              onLike={(m) => handleActionInternal(m, "like")}
-              onAction={handleActionInternal}
-            />
-          )}
-        </AnimatePresence>
+        {/* Touch screens replace the still in one frame. Cross-fading two
+            masked, full-width backdrops causes visible compositor flashes on
+            mobile GPUs, especially while a swipe also scrolls the page. */}
+        {isTouch ? slide : <AnimatePresence mode="popLayout">{slide}</AnimatePresence>}
       </div>
 
       {/* Trailer control. Phones: always on the 16:9 media (no hover there);
@@ -559,6 +578,7 @@ function HeroSlide({
   onWatchlist,
   onLike,
   onAction,
+  staticOnTouch,
 }: {
   movie: Recommendation;
   /** First slide is the LCP element: fetch it at high priority. */
@@ -571,6 +591,7 @@ function HeroSlide({
   onWatchlist?: (m: Recommendation) => void;
   onLike?: (m: Recommendation) => void;
   onAction?: (m: Recommendation, action: "dislike" | "like" | "love" | "watchlist") => void;
+  staticOnTouch: boolean;
 }) {
   const tmdbId = recommendationId(movie);
   const backdrop = useBackdrop(movie.backdrop_path, tmdbId, "original");
@@ -611,10 +632,10 @@ function HeroSlide({
   return (
     <motion.div
       key={recommendationId(movie)}
-      initial={{ opacity: 0 }}
+      initial={staticOnTouch ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.6, ease: "easeInOut" }}
+      exit={staticOnTouch ? undefined : { opacity: 0 }}
+      transition={{ duration: staticOnTouch ? 0 : 0.6, ease: "easeInOut" }}
       style={{ position: "absolute", inset: 0 }}
     >
       {/* Background layer with Ken Burns animation. It extends past the
@@ -622,9 +643,9 @@ function HeroSlide({
           artwork carries into the page instead of ending in a colour band. */}
       <motion.div
         className={`hero-art${trailerPlaying ? " is-trailer" : ""}`}
-        initial={{ scale: 1.06 }}
+        initial={staticOnTouch ? false : { scale: 1.06 }}
         animate={{ scale: 1 }}
-        transition={{ duration: 7.5, ease: "easeOut" }}
+        transition={{ duration: staticOnTouch ? 0 : 7.5, ease: "easeOut" }}
       >
         <img
           src={backdropUrl}
@@ -652,10 +673,10 @@ function HeroSlide({
       <div className="hero-copy-layer">
         <motion.div
           className={`hero-copy${trailerPlaying ? " is-quiet" : ""}`}
-          initial={{ opacity: 0, y: 14 }}
+          initial={staticOnTouch ? false : { opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 0.35, ease: "easeOut" }}
+          exit={staticOnTouch ? undefined : { opacity: 0, y: -6 }}
+          transition={{ duration: staticOnTouch ? 0 : 0.35, ease: "easeOut" }}
         >
           {movie.kicker && (
             <span className={`hero-kicker${movie.kicker === "Trending now" ? " is-trending" : ""}`}>

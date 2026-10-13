@@ -4460,6 +4460,20 @@ a[role="button"]:active,
   transition: opacity 900ms ease;
 }
 
+/* Masked, full-width images are costly to resample on mobile GPUs. The
+   carousel still changes slides by swipe, but keeps each still stationary. */
+@media (max-width: 899px), (hover: none) {
+  .hero-art {
+    transform: none !important;
+    transition: none;
+  }
+
+  .hero-backdrop-img {
+    animation: none !important;
+    will-change: auto;
+  }
+}
+
 .hero-art-scrim {
   position: absolute;
   inset: 0;
