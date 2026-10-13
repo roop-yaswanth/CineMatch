@@ -102,7 +102,8 @@ export function VideoPlayer({
       <iframe
         src={src}
         className="w-full h-full border-0 block"
-        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+        sandbox="allow-scripts allow-same-origin allow-presentation"
+        allow="autoplay; fullscreen; picture-in-picture"
         allowFullScreen
         title={title ? `${title} stream` : "frameXTV Stream Player"}
       />
@@ -465,7 +466,8 @@ export function StreamPlayerOverlay({
               border: "none",
               display: "block",
             }}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+            sandbox="allow-scripts allow-same-origin allow-presentation"
+            allow="autoplay; fullscreen; picture-in-picture"
             allowFullScreen
             referrerPolicy="origin"
           />
