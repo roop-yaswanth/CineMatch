@@ -428,8 +428,11 @@ export function StreamPlayerOverlay({
             title={title}
             style={{ width: "100%", height: "100%", border: "none", display: "block" }}
             sandbox="allow-scripts allow-same-origin allow-presentation"
-            allow="autoplay; fullscreen; picture-in-picture"
-            allowFullScreen
+            // Intentionally NO allowFullScreen / "fullscreen" on mobile.
+            // Our overlay already fills position:fixed inset:0 (100dvh) so the
+            // user is already fullscreen. Granting it causes iOS Safari to hand
+            // off to the native AVPlayer UI, breaking the embed's own controls.
+            allow="autoplay; picture-in-picture"
             // eslint-disable-next-line @typescript-eslint/ban-ts-comment
             // @ts-ignore
             playsInline

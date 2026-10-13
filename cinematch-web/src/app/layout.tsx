@@ -86,9 +86,13 @@ export const metadata: Metadata = {
 // Next's typed viewport API instead of hand-rolled <meta> tags. viewport-fit
 // lets the canvas extend under the iOS notch/home bar; themeColor tints
 // Safari's chrome so top/bottom bars melt into the page background.
+// maximumScale + userScalable disable pinch-to-zoom: this is an app-like PWA
+// where zoom causes multi-touch gesture conflicts that redirect to home.
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
   viewportFit: "cover",
   themeColor: "#050507",
 };
