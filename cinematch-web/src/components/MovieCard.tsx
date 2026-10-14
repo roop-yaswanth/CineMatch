@@ -160,6 +160,8 @@ export const MovieCard = memo(function MovieCard({
       <img
         src={poster}
         alt={movie.title}
+        width={compact ? 342 : 500}
+        height={compact ? 513 : 750}
         loading={priority ? "eager" : "lazy"}
         decoding="async"
         onLoad={() => setImgLoaded(true)}

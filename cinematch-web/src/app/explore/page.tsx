@@ -39,6 +39,9 @@ import {
 // Domain SSOT imports — SRP: definitions live in domain, pages import them.
 import { LANGUAGE_OPTIONS } from "@/domain/config/appConfig";
 
+/** Titles per load: the first page and each "Load More" (two TMDB pages). */
+const EXPLORE_PAGE_SIZE = 40;
+
 type MovieLike = Movie | Recommendation | ExploreMovie;
 
 // ── Filter State (useReducer: 3 related booleans → 1 reducer for clarity) ──
@@ -209,7 +212,7 @@ function ExplorePageInner() {
     const genre = selectedGenre || undefined;
     const sort = sortByFilter !== "popularity.desc" ? sortByFilter : undefined;
 
-    apiExplore(tab, 1, region, lang, genre, sort)
+    apiExplore(tab, 1, region, lang, genre, sort, EXPLORE_PAGE_SIZE)
       .then((r) => {
         if (cancelled) return;
         const fresh = r.results.filter((m) => {
@@ -234,7 +237,7 @@ function ExplorePageInner() {
     const sort = sortByFilter !== "popularity.desc" ? sortByFilter : undefined;
 
     try {
-      const next = await apiExplore(tab, gridPage + 1, region, lang, genre, sort);
+      const next = await apiExplore(tab, gridPage + 1, region, lang, genre, sort, EXPLORE_PAGE_SIZE);
       const fresh = next.results.filter((m) => {
         if (seenIds.current.has(m.tmdb_id)) return false;
         seenIds.current.add(m.tmdb_id);
@@ -547,7 +550,7 @@ function Discover({
     /* eslint-enable react-hooks/set-state-in-effect */
     seen.current = new Set();
     setLoading(true);
-    apiDiscover({ ...filters, page: 1 })
+    apiDiscover({ ...filters, page: 1, per_page: EXPLORE_PAGE_SIZE })
       .then((r) => {
         if (cancelled) return;
         const fresh = r.results.filter((m) => {
@@ -568,7 +571,7 @@ function Discover({
     if (loading || page >= totalPages) return;
     setLoading(true);
     try {
-      const next = await apiDiscover({ ...filters, page: page + 1 });
+      const next = await apiDiscover({ ...filters, page: page + 1, per_page: EXPLORE_PAGE_SIZE });
       const fresh = next.results.filter((m) => {
         if (seen.current.has(m.tmdb_id)) return false;
         seen.current.add(m.tmdb_id);

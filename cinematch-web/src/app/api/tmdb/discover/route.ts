@@ -1,12 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getGenreMap, parseBoundedInt, REGION_TO_ISO, tmdbCacheHeaders } from "@/lib/tmdb-server";
+import { fetchTmdbListPage, getGenreMap, parseBoundedInt, parsePerPage, REGION_TO_ISO, tmdbCacheHeaders } from "@/lib/tmdb-server";
 import { guardPublicApi } from "@/lib/tmdb-guard";
 
 const TMDB_BEARER = process.env.TMDB_BEARER_TOKEN || "";
-const TMDB_HEADERS = {
-  Authorization: `Bearer ${TMDB_BEARER}`,
-  accept: "application/json",
-};
 
 const ALLOWED_SORTS = new Set([
   "popularity.desc",
@@ -46,9 +42,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Invalid sort_by" }, { status: 400 });
   }
 
+  const page = parseBoundedInt(sp.get("page"), 1, 500, 1);
+  // Titles per page: TMDB's 20, or 40 (two TMDB pages per request).
+  const perPage = parsePerPage(sp.get("per_page"));
   const params = new URLSearchParams({
     language: "en-US",
-    page: String(parseBoundedInt(sp.get("page"), 1, 500, 1)),
+    page: String(page),
     sort_by: sort,
     include_adult: "false",
     include_video: "false",
@@ -87,18 +86,14 @@ export async function GET(req: NextRequest) {
   if (iso) params.set("region", iso);
 
   try {
-    const [res, genreMap] = await Promise.all([
-      fetch(`https://api.themoviedb.org/3/discover/movie?${params.toString()}`, {
-        headers: TMDB_HEADERS,
-        next: { revalidate: 1800 },
-      }),
+    const [data, genreMap] = await Promise.all([
+      fetchTmdbListPage<TmdbMovie>(`https://api.themoviedb.org/3/discover/movie?${params.toString()}`, page, perPage, 1800),
       getGenreMap(),
     ]);
-    if (!res.ok) {
+    if (!data) {
       return NextResponse.json({ error: "TMDB fetch failed" }, { status: 502 });
     }
-    const data = await res.json();
-    const results = (data.results || []).map((m: TmdbMovie) => {
+    const results = data.results.map((m: TmdbMovie) => {
       const dateStr = m.release_date || "";
       const year = dateStr ? parseInt(dateStr.slice(0, 4), 10) || undefined : undefined;
       const gn = (m.genre_ids || [])

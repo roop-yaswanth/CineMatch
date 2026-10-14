@@ -156,7 +156,7 @@ function EpisodeRow({ ep, fallbackStill }: { ep: TvEpisode; fallbackStill: strin
     <li className={`tv-episode${upcoming ? " is-upcoming" : ""}`}>
       <div className="tv-episode-still">
         {still ? (
-          <img src={still} alt="" loading="lazy" decoding="async" style={!ep.still_path ? { filter: "blur(6px) brightness(0.55)", transform: "scale(1.1)" } : undefined} />
+          <img src={still} alt="" width={300} height={169} loading="lazy" decoding="async" style={!ep.still_path ? { filter: "blur(6px) brightness(0.55)", transform: "scale(1.1)" } : undefined} />
         ) : null}
         <span className="tv-episode-num" aria-hidden>{ep.episode_number}</span>
       </div>
@@ -642,7 +642,7 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
           <button key={c.id} type="button" className="tv-cast" onClick={() => setActivePersonId(c.id)}>
             <span className="tv-cast-photo">
               {c.profile_path ? (
-                <img src={posterUrl(c.profile_path, "w185")} alt="" loading="lazy" />
+                <img src={posterUrl(c.profile_path, "w185")} alt="" width={185} height={278} loading="lazy" />
               ) : (
                 <span aria-hidden>{c.name?.[0] ?? "?"}</span>
               )}
@@ -670,7 +670,7 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
             onClick={() => onSelectShow({ id: s.id, name: s.name, poster_path: s.poster_path, backdrop_path: s.backdrop_path, year: s.year })}
           >
             <span className="tv-similar-poster">
-              {s.poster_path && <img src={posterUrl(s.poster_path, "w185")} alt="" loading="lazy" />}
+              {s.poster_path && <img src={posterUrl(s.poster_path, "w185")} alt="" width={185} height={278} loading="lazy" />}
             </span>
             <span className="tv-similar-name">{s.name}</span>
             {s.year && <span className="tv-similar-year">{s.year}</span>}

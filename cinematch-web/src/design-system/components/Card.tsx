@@ -219,7 +219,7 @@ export function PosterCard({
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } }}
       >
         <div style={posterStyle}>
-          {!imageError && src && <img src={src} alt={alt} style={imageStyle} loading={priority ? "eager" : "lazy"} onError={() => setImageError(true)} />}
+          {!imageError && src && <img src={src} alt={alt} width={342} height={513} style={imageStyle} loading={priority ? "eager" : "lazy"} onError={() => setImageError(true)} />}
           {imageError && <div style={{ ...imageStyle, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--color-text-muted)", fontSize: "12px" }}>No image</div>}
           {badge && <div style={{ position: "absolute", top: 7, left: 7, zIndex: 3 }}>{badge}</div>}
           {rating && <div style={{ position: "absolute", top: 8, right: 8, zIndex: 3, display: "inline-flex", alignItems: "center", gap: 3, padding: "2px 6px", borderRadius: 6, background: "rgba(0,0,0,0.55)", backdropFilter: "blur(8px)", color: "var(--color-rating)", fontSize: 10, fontWeight: 700 }}>★ {rating}</div>}
@@ -238,7 +238,7 @@ export function PosterCard({
   return (
     <div className={className} style={style as React.CSSProperties}>
       <div style={posterStyle}>
-        {!imageError && src && <img src={src} alt={alt} style={imageStyle} loading={priority ? "eager" : "lazy"} onError={() => setImageError(true)} />}
+        {!imageError && src && <img src={src} alt={alt} width={342} height={513} style={imageStyle} loading={priority ? "eager" : "lazy"} onError={() => setImageError(true)} />}
         {imageError && <div style={{ ...imageStyle, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--color-text-muted)", fontSize: "12px" }}>No image</div>}
         {badge && <div style={{ position: "absolute", top: 7, left: 7, zIndex: 3 }}>{badge}</div>}
         {rating && <div style={{ position: "absolute", top: 8, right: 8, zIndex: 3, display: "inline-flex", alignItems: "center", gap: 3, padding: "2px 6px", borderRadius: 6, background: "rgba(0,0,0,0.55)", backdropFilter: "blur(8px)", color: "var(--color-rating)", fontSize: 10, fontWeight: 700 }}>★ {rating}</div>}

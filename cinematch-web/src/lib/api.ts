@@ -998,6 +998,8 @@ export interface DiscoverFilters {
   vote_count_gte?: number;
   region?: string;
   page?: number;
+  /** Titles per page: 20 (TMDB's own, default) or 40. */
+  per_page?: 20 | 40;
 }
 
 export async function apiDiscover(filters: DiscoverFilters): Promise<ExploreResponse> {
@@ -1011,6 +1013,7 @@ export async function apiDiscover(filters: DiscoverFilters): Promise<ExploreResp
   if (filters.vote_count_gte != null) params.set("vote_count_gte", String(filters.vote_count_gte));
   if (filters.region) params.set("region", filters.region);
   params.set("page", String(filters.page ?? 1));
+  if (filters.per_page) params.set("per_page", String(filters.per_page));
   const res = await fetchSameOrigin(`/api/tmdb/discover?${params.toString()}`);
   if (!res.ok) throw new Error(`Discover fetch failed: ${res.status}`);
   return res.json();
@@ -1191,9 +1194,12 @@ export async function apiExplore(
   region?: string,
   with_original_language?: string,
   with_genres?: string,
-  sort_by?: string
+  sort_by?: string,
+  /** Titles per page: 20 (TMDB's own) or 40. */
+  perPage: 20 | 40 = 20
 ): Promise<ExploreResponse> {
   const params = new URLSearchParams({ category, page: String(page) });
+  if (perPage !== 20) params.set("per_page", String(perPage));
   if (region) params.set("region", region);
   if (with_original_language) params.set("with_original_language", with_original_language);
   if (with_genres) params.set("with_genres", with_genres);

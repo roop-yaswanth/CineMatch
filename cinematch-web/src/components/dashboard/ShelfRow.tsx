@@ -251,6 +251,8 @@ const PosterCard = memo(function PosterCard({
             src={cardImage}
             alt=""
             className={landscapeFallback ? "shelf-landscape-poster" : undefined}
+            width={landscape && !landscapeFallback ? 780 : 342}
+            height={landscape && !landscapeFallback ? 439 : 513}
             loading={priority ? "eager" : "lazy"}
             fetchPriority={priority ? "high" : undefined}
             decoding="async"
@@ -782,6 +784,8 @@ const SpotlightCard = memo(function SpotlightCard({
           <img
             src={backdrop.src!}
             alt=""
+            width={780}
+            height={439}
             loading={priority ? "eager" : "lazy"}
             fetchPriority={priority ? "high" : undefined}
             decoding="async"

@@ -1,12 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getGenreMap, parseBoundedInt, REGION_TO_ISO, tmdbCacheHeaders } from "@/lib/tmdb-server";
+import { fetchTmdbListPage, getGenreMap, parseBoundedInt, parsePerPage, REGION_TO_ISO, tmdbCacheHeaders } from "@/lib/tmdb-server";
 import { guardPublicApi } from "@/lib/tmdb-guard";
 
 const TMDB_BEARER = process.env.TMDB_BEARER_TOKEN || "";
-const TMDB_HEADERS = {
-  Authorization: `Bearer ${TMDB_BEARER}`,
-  accept: "application/json",
-};
 
 const CATEGORY_PATHS: Record<string, string> = {
   popular: "/movie/popular",
@@ -38,6 +34,8 @@ export async function GET(req: NextRequest) {
   if (blocked) return blocked;
   const category = req.nextUrl.searchParams.get("category") || "popular";
   const page = String(parseBoundedInt(req.nextUrl.searchParams.get("page"), 1, 500, 1));
+  // Titles per page: TMDB's 20, or 40 (two TMDB pages per request).
+  const perPage = parsePerPage(req.nextUrl.searchParams.get("per_page"));
   // Region: only allow a tight allow-list of keys (REGION_TO_ISO). Anything
   // else is silently treated as no-region.
   const regionParam = req.nextUrl.searchParams.get("region") || "";
@@ -119,16 +117,15 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const [res, genreMap] = await Promise.all([
-      fetch(url, { headers: TMDB_HEADERS, next: { revalidate: 3600 } }),
+    const [data, genreMap] = await Promise.all([
+      fetchTmdbListPage<TmdbMovie>(url, Number(page), perPage, 3600),
       getGenreMap(),
     ]);
-    if (!res.ok) {
+    if (!data) {
       return NextResponse.json({ error: "TMDB fetch failed" }, { status: 502 });
     }
-    const data = await res.json();
     const now = Date.now();
-    const results = (data.results || []).map((m: TmdbMovie) => {
+    const results = data.results.map((m: TmdbMovie) => {
       const dateStr = m.release_date || m.first_air_date || "";
       const year = dateStr ? parseInt(dateStr.slice(0, 4), 10) || undefined : undefined;
       const releaseTime = dateStr ? new Date(dateStr).getTime() : 0;

@@ -171,6 +171,8 @@ const GridTile = memo(function GridTile({
           <img
             src={poster}
             alt=""
+            width={342}
+            height={513}
             loading="lazy"
             decoding="async"
             draggable={false}

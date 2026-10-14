@@ -104,6 +104,8 @@ export function Avatar({
         <img
           src={src}
           alt={alt}
+          width={Number(sizeStyle.width) || 40}
+          height={Number(sizeStyle.height) || 40}
           style={imageStyle}
           onError={() => setImageError(true)}
           loading="lazy"

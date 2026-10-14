@@ -4,6 +4,60 @@ const TMDB_HEADERS = {
   accept: "application/json",
 };
 
+/** TMDB list endpoints return 20 titles a page and stop at page 500. */
+const TMDB_PAGE_SIZE = 20;
+const TMDB_MAX_PAGE = 500;
+
+/** Titles per logical page a caller may ask for (`per_page`): TMDB's own 20,
+ *  or 40 = two TMDB pages fetched together. Anything else means 20. */
+export function parsePerPage(raw: string | null): 20 | 40 {
+  return raw === "40" ? 40 : 20;
+}
+
+/**
+ * Fetch one logical page of `perPage` titles from a TMDB list URL (its own
+ * `page` param is overwritten): page p of 40 = TMDB pages 2p-1 and 2p, fetched
+ * in parallel and de-duplicated (TMDB lists shift while paging, so the same
+ * title can sit on both). `total_pages` is rescaled to logical pages. Returns
+ * null when the first TMDB page fails; a failed second page just shortens it.
+ */
+export async function fetchTmdbListPage<T extends { id: number }>(
+  url: string,
+  page: number,
+  perPage: 20 | 40,
+  revalidate: number
+): Promise<{ results: T[]; page: number; total_pages: number } | null> {
+  const per = perPage / TMDB_PAGE_SIZE;
+  const tmdbPages = Array.from({ length: per }, (_, i) => (page - 1) * per + 1 + i).filter((p) => p <= TMDB_MAX_PAGE);
+  if (tmdbPages.length === 0) return { results: [], page, total_pages: 0 };
+  const responses = await Promise.all(
+    tmdbPages.map(async (p) => {
+      const u = new URL(url);
+      u.searchParams.set("page", String(p));
+      try {
+        const res = await fetch(u.toString(), { headers: TMDB_HEADERS, next: { revalidate } });
+        return res.ok ? ((await res.json()) as { results?: T[]; total_pages?: number }) : null;
+      } catch {
+        return null;
+      }
+    })
+  );
+  const first = responses[0];
+  if (!first) return null;
+  const seen = new Set<number>();
+  const results: T[] = [];
+  for (const data of responses) {
+    for (const m of data?.results ?? []) {
+      if (!seen.has(m.id)) {
+        seen.add(m.id);
+        results.push(m);
+      }
+    }
+  }
+  const tmdbTotal = Math.min(first.total_pages ?? 0, TMDB_MAX_PAGE);
+  return { results, page, total_pages: Math.ceil(tmdbTotal / per) };
+}
+
 /**
  * Strict positive-integer parser for IDs coming off the URL.
  * Accepts "12345" only — rejects "12.5", "0x10", "1e5", "-3", "Infinity", "".
