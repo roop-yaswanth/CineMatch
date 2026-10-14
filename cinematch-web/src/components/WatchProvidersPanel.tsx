@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 
 import type { CountryProviders, WatchProvider, WatchProvidersResponse } from "@/app/api/tmdb-watch-providers/route";
+import type { StreamLinksResponse } from "@/app/api/stream-links/route";
+import { directLinkFor, type ProviderCategory, type StreamLink, type StreamLinksByCountry } from "@/lib/streamLinks";
 
 interface Props {
   tmdbId: number;
@@ -179,7 +181,21 @@ function CountryListContents({
   );
 }
 
-function ProviderRow({ title, providers, link }: { title: string; providers?: WatchProvider[]; link?: string }) {
+function ProviderRow({
+  title,
+  category,
+  providers,
+  link,
+  directLinks,
+}: {
+  title: string;
+  category: ProviderCategory;
+  providers?: WatchProvider[];
+  /** TMDB's watch page for this country: the fallback for every icon. */
+  link?: string;
+  /** Streaming Availability links for this country (straight to the title). */
+  directLinks?: StreamLink[];
+}) {
   if (!providers || providers.length === 0) return null;
   return (
     <div style={{ marginTop: "10px" }}>
@@ -190,6 +206,7 @@ function ProviderRow({ title, providers, link }: { title: string; providers?: Wa
       <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
         {providers.map((p) => {
           const logoUrl = p.logo_path ? `https://image.tmdb.org/t/p/w92${p.logo_path}` : null;
+          const href = directLinkFor(directLinks, p.provider_name, category) ?? link;
           const node = (
             <div
               key={p.provider_id}
@@ -206,7 +223,7 @@ function ProviderRow({ title, providers, link }: { title: string; providers?: Wa
                 justifyContent: "center",
                 position: "relative",
                 transition: "transform 0.15s, box-shadow 0.15s",
-                cursor: link ? "pointer" : "default",
+                cursor: href ? "pointer" : "default",
               }}
               onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.transform = "scale(1.08)"; }}
               onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.transform = "scale(1)"; }}
@@ -218,8 +235,8 @@ function ProviderRow({ title, providers, link }: { title: string; providers?: Wa
               )}
             </div>
           );
-          return link ? (
-            <a key={p.provider_id} href={link} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}>
+          return href ? (
+            <a key={p.provider_id} href={href} target="_blank" rel="noopener noreferrer" aria-label={`Watch on ${p.provider_name}`} style={{ textDecoration: "none" }}>
               {node}
             </a>
           ) : (
@@ -262,6 +279,30 @@ export async function fetchWatchProviders(tmdbId: number, kind: "movie" | "tv" =
   return promise;
 }
 
+const streamLinksCache = new Map<string, StreamLinksByCountry>();
+const streamLinksInFlight = new Map<string, Promise<StreamLinksByCountry>>();
+
+/** Direct per-service links (see /api/stream-links). Never throws: no links
+ *  just means the icons keep TMDB's watch-page link. */
+function fetchStreamLinks(tmdbId: number, kind: "movie" | "tv"): Promise<StreamLinksByCountry> {
+  const key = providersKey(tmdbId, kind);
+  const hit = streamLinksCache.get(key);
+  if (hit) return Promise.resolve(hit);
+  const pending = streamLinksInFlight.get(key);
+  if (pending) return pending;
+  const promise = fetch(`/api/stream-links?id=${tmdbId}${kind === "tv" ? "&kind=tv" : ""}`)
+    .then((r) => (r.ok ? (r.json() as Promise<StreamLinksResponse>) : { countries: {} }))
+    .then((d) => {
+      const countries = d.countries ?? {};
+      streamLinksCache.set(key, countries);
+      return countries;
+    })
+    .catch(() => ({}) as StreamLinksByCountry)
+    .finally(() => streamLinksInFlight.delete(key));
+  streamLinksInFlight.set(key, promise);
+  return promise;
+}
+
 const panelCardStyle: React.CSSProperties = {
   position: "relative",
   padding: "14px",
@@ -291,6 +332,19 @@ export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCou
   });
   const [pickerOpen, setPickerOpen] = useState(false);
   const [countryQuery, setCountryQuery] = useState("");
+  // Direct per-service links, tagged with the title they belong to.
+  const [streamLinks, setStreamLinks] = useState<{ key: string; countries: StreamLinksByCountry } | null>(null);
+  const linksKey = providersKey(tmdbId, kind);
+  useEffect(() => {
+    if (!tmdbId) return;
+    let cancelled = false;
+    fetchStreamLinks(tmdbId, kind).then((countries) => {
+      if (!cancelled) setStreamLinks({ key: linksKey, countries });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tmdbId, kind, linksKey]);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -384,6 +438,7 @@ export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCou
   }, [availableCountries, countryQuery]);
 
   const current: CountryProviders | undefined = data?.results?.[country];
+  const directLinks = streamLinks?.key === linksKey ? streamLinks.countries[country.toUpperCase()] : undefined;
 
   if (loading) {
     return (
@@ -484,11 +539,11 @@ export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCou
 
       {current ? (
         <>
-          <ProviderRow title="Stream" providers={current.flatrate} link={current.link} />
-          <ProviderRow title="Free" providers={current.free} link={current.link} />
-          <ProviderRow title="With Ads" providers={current.ads} link={current.link} />
-          <ProviderRow title="Rent" providers={current.rent} link={current.link} />
-          <ProviderRow title="Buy" providers={current.buy} link={current.link} />
+          <ProviderRow title="Stream" category="flatrate" providers={current.flatrate} link={current.link} directLinks={directLinks} />
+          <ProviderRow title="Free" category="free" providers={current.free} link={current.link} directLinks={directLinks} />
+          <ProviderRow title="With Ads" category="ads" providers={current.ads} link={current.link} directLinks={directLinks} />
+          <ProviderRow title="Rent" category="rent" providers={current.rent} link={current.link} directLinks={directLinks} />
+          <ProviderRow title="Buy" category="buy" providers={current.buy} link={current.link} directLinks={directLinks} />
         </>
       ) : (
         <div style={{ marginTop: "10px", fontSize: "12px", color: "rgba(255,255,255,0.45)" }}>
@@ -496,8 +551,34 @@ export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCou
         </div>
       )}
 
+      {/* TMDB's terms require crediting JustWatch wherever its
+          watch-provider data is shown. */}
       <div style={{ marginTop: "12px", display: "flex", justifyContent: "flex-end", alignItems: "center" }}>
-        <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.35)" }}>via TMDB</span>
+        <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.35)" }}>
+          Powered by{" "}
+          <a
+            href="https://www.justwatch.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: "rgba(255,255,255,0.55)", textDecoration: "underline", textUnderlineOffset: "2px" }}
+          >
+            JustWatch
+          </a>
+          {" "}· via TMDB
+          {directLinks && directLinks.length > 0 && (
+            <>
+              {" "}· links by{" "}
+              <a
+                href="https://www.movieofthenight.com/about/api"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: "rgba(255,255,255,0.55)", textDecoration: "underline", textUnderlineOffset: "2px" }}
+              >
+                Movie of the Night
+              </a>
+            </>
+          )}
+        </span>
       </div>
     </div>
   );
