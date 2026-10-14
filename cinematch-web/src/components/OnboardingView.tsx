@@ -3,6 +3,8 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import {
   apiBuildSlate,
+  apiOnboardingMore,
+  apiOnboardingPicks,
   apiRateOnboarding,
   apiUndoOnboarding,
   apiEscapeObscure,
@@ -10,10 +12,25 @@ import {
   preferencesFromProfile,
   recommendationId,
   type UserSession,
+  type OnboardingMode,
   type OnboardingState,
 } from "@/lib/api";
 import OnboardingPreferencesStep from "./onboarding/OnboardingPreferencesStep";
 import OnboardingRatingStep from "./onboarding/OnboardingRatingStep";
+import OnboardingGridStep from "./onboarding/OnboardingGridStep";
+
+/** Which flow this device last chose; the poster grid is the default. */
+const MODE_KEY = "cm_onboarding_mode";
+/** Mirrors the backend's ONBOARDING_GRID_MAX ("Show more" cap). */
+const GRID_MAX = 120;
+
+function readMode(): OnboardingMode {
+  try {
+    return localStorage.getItem(MODE_KEY) === "swipe" ? "swipe" : "grid";
+  } catch {
+    return "grid";
+  }
+}
 
 interface Props {
   session: UserSession;
@@ -40,6 +57,14 @@ export default function OnboardingView({ session, onComplete, onLogout, forcePre
   const [loadingVariantIdx, setLoadingVariantIdx] = useState(0);
   const [showTutorial, setShowTutorial] = useState(false);
   const [escapeUsed, setEscapeUsed] = useState(false);
+  // Poster grid (the default) or the swipe deck.
+  const [mode, setMode] = useState<OnboardingMode>(readMode);
+  const [submitting, setSubmitting] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [canLoadMore, setCanLoadMore] = useState(true);
+  const [gridError, setGridError] = useState<string | null>(null);
+  const [buildFailed, setBuildFailed] = useState(false);
+  const autoBuiltRef = useRef(false);
 
   const inFlightRef = useRef(false);
   const cardShownAtRef = useRef<number>(0);
@@ -59,8 +84,9 @@ export default function OnboardingView({ session, onComplete, onLogout, forcePre
     }
   }, []);
 
-  const handleBuildSlate = useCallback(async () => {
+  const handleBuildSlate = useCallback(async (buildMode: OnboardingMode = mode) => {
     setLoading(true);
+    setBuildFailed(false);
     try {
       const { regionLanguages } = await import("@/lib/api");
       const regionDefaults = regionLanguages(preferences.region);
@@ -75,10 +101,13 @@ export default function OnboardingView({ session, onComplete, onLogout, forcePre
         include_classics: preferences.include_classics,
         age_group: preferences.age_group,
         region: effectiveRegion,
+        mode: buildMode,
       });
       setState(result);
       setBuildingSlate(false);
-      if (window.innerWidth < 768) {
+      setCanLoadMore(true);
+      setGridError(null);
+      if (buildMode === "swipe" && window.innerWidth < 768) {
         setShowTutorial(true);
         setHasInteracted(true);
       }
@@ -88,10 +117,72 @@ export default function OnboardingView({ session, onComplete, onLogout, forcePre
         return;
       }
       console.error("Failed to build slate:", err);
+      setBuildFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [onLogout, preferences, session.session_id]);
+  }, [mode, onLogout, preferences, session.session_id]);
+
+  // Switching flows rebuilds the slate for the other one (the deck only
+  // offers this before any card is rated, so nothing is thrown away).
+  const switchMode = useCallback(
+    (next: OnboardingMode) => {
+      try {
+        localStorage.setItem(MODE_KEY, next);
+      } catch { /* private mode: just this visit */ }
+      setMode(next);
+      setState(null);
+      void handleBuildSlate(next);
+    },
+    [handleBuildSlate]
+  );
+
+  // A returning user can land here without a slate (the deck shows its own
+  // "Rebuild" prompt then); the grid builds one once, by itself.
+  useEffect(() => {
+    if (buildingSlate || state || loading || mode !== "grid" || autoBuiltRef.current) return;
+    autoBuiltRef.current = true;
+    void handleBuildSlate("grid");
+  }, [buildingSlate, state, loading, mode, handleBuildSlate]);
+
+  const handleSubmitPicks = useCallback(
+    async (picks: number[]) => {
+      if (submitting) return;
+      setSubmitting(true);
+      setGridError(null);
+      try {
+        const result = await apiOnboardingPicks(session.session_id, picks);
+        onComplete({ ...result.session, onboarding_complete: true });
+      } catch (err) {
+        if (isSessionExpiredError(err)) {
+          onLogout();
+          return;
+        }
+        console.error("Saving picks failed:", err);
+        setGridError("Couldn't save your picks. Please try again.");
+        setSubmitting(false);
+      }
+    },
+    [submitting, session.session_id, onComplete, onLogout]
+  );
+
+  const handleLoadMore = useCallback(async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const result = await apiOnboardingMore(session.session_id);
+      setState(result);
+      if (!result.added || (result.slate?.length ?? 0) >= GRID_MAX) setCanLoadMore(false);
+    } catch (err) {
+      if (isSessionExpiredError(err)) {
+        onLogout();
+        return;
+      }
+      console.error("Loading more titles failed:", err);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loadingMore, session.session_id, onLogout]);
 
   const handleRate = useCallback(
     async (rating: string) => {
@@ -230,7 +321,27 @@ export default function OnboardingView({ session, onComplete, onLogout, forcePre
         preferences={preferences}
         setPreferences={setPreferences}
         loading={loading}
-        onStart={handleBuildSlate}
+        onStart={() => handleBuildSlate()}
+      />
+    );
+  }
+
+  if (mode === "grid") {
+    return (
+      <OnboardingGridStep
+        movies={state?.slate ?? null}
+        loading={loading || (!state && !buildFailed)}
+        loadFailed={buildFailed && !state}
+        onRetry={() => handleBuildSlate("grid")}
+        submitting={submitting}
+        loadingMore={loadingMore}
+        canLoadMore={canLoadMore}
+        error={gridError}
+        onSubmit={handleSubmitPicks}
+        onLoadMore={handleLoadMore}
+        onBack={() => setBuildingSlate(true)}
+        onSwitchToSwipe={() => switchMode("swipe")}
+        onLogout={onLogout}
       />
     );
   }
@@ -260,6 +371,7 @@ export default function OnboardingView({ session, onComplete, onLogout, forcePre
       preferences={preferences}
       handlePreferencesUpdate={handlePreferencesUpdate}
       setBuildingSlate={setBuildingSlate}
+      onSwitchToGrid={ratedCount === 0 ? () => switchMode("grid") : undefined}
     />
   );
 }

@@ -226,7 +226,17 @@ export interface OnboardingState {
   feedback_counts: Record<string, number>;
   is_complete: boolean;
   is_ready: boolean;
+  /** The slate from the current position on (the whole grid in grid mode). */
+  slate?: Movie[];
+  /** /api/onboarding/more only: how many titles were appended. */
+  added?: number;
 }
+
+/** "swipe": the 24-card rating deck. "grid": pick favourites from a poster grid. */
+export type OnboardingMode = "swipe" | "grid";
+
+/** Fewest grid picks that finish onboarding (mirrors ONBOARDING_GRID_MIN_PICKS). */
+export const ONBOARDING_GRID_MIN_PICKS = 3;
 
 export interface Recommendation {
   id: number;
@@ -434,6 +444,7 @@ export async function apiBuildSlate(
     genres?: string[];
     include_classics?: boolean;
     semantic_index?: string;
+    mode?: OnboardingMode;
   }
 ): Promise<OnboardingState> {
   return request<OnboardingState>("/api/onboarding/slate", {
@@ -461,6 +472,23 @@ export async function apiRateOnboarding(
       rating,
       dwell_ms: dwellMs,
     }),
+  });
+}
+
+/** Poster grid: finish onboarding with the picked titles (stored as loves). */
+export async function apiOnboardingPicks(sessionId: string, picks: number[]): Promise<OnboardingState> {
+  return request<OnboardingState>("/api/onboarding/picks", {
+    method: "POST",
+    body: JSON.stringify({ session_id: sessionId, picks }),
+  });
+}
+
+/** Poster grid "Show more": append more titles for the same profile. */
+export async function apiOnboardingMore(sessionId: string): Promise<OnboardingState> {
+  return request<OnboardingState>("/api/onboarding/more", {
+    method: "POST",
+    body: JSON.stringify({ session_id: sessionId }),
+    timeout: 30000,
   });
 }
 

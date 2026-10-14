@@ -7,7 +7,7 @@ import { PersonDetailOverlay } from "./PersonDetailOverlay";
 import WatchProvidersPanel, { REGION_TO_COUNTRY, fetchWatchProviders } from "@/components/WatchProvidersPanel";
 import { pushBackHandler } from "@/lib/backStack";
 import type { TrailerVideo } from "@/app/api/tmdb-trailer/route";
-import { holdHeroTrailers } from "@/lib/heroTrailerHold";
+import { holdHeroTrailers, pauseHeroTrailers } from "@/lib/heroTrailerHold";
 
 const NOW_MS = new Date().getTime();
 
@@ -125,6 +125,10 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
     const cleanup = pushBackHandler(() => onCloseRef.current());
     return cleanup;
   }, [isOpen]);
+
+  // The dashboard hero's trailer stops while this sheet covers it (phones
+  // have no pointer-leave, so it used to keep playing — with sound — behind).
+  useEffect(() => (isOpen ? pauseHeroTrailers() : undefined), [isOpen]);
 
   // Fetch similar movies whenever the movie changes
   const genresKey = Array.isArray(movie?.genres) ? movie.genres.join(",") : (movie?.primary_genre || "");

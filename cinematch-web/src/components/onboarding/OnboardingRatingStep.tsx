@@ -85,6 +85,8 @@ interface Props {
   preferences: ReturnType<typeof preferencesFromProfile>;
   handlePreferencesUpdate: (prefs: ReturnType<typeof preferencesFromProfile>) => void;
   setBuildingSlate: (v: boolean) => void;
+  /** Offered before any card is rated: pick favourites from a grid instead. */
+  onSwitchToGrid?: () => void;
 }
 
 export default function OnboardingRatingStep({
@@ -111,6 +113,7 @@ export default function OnboardingRatingStep({
   preferences,
   handlePreferencesUpdate,
   setBuildingSlate,
+  onSwitchToGrid,
 }: Props) {
   const mounted = useMounted();
   const [activeSwipeTarget, setActiveSwipeTarget] = useState<string | null>(null);
@@ -221,6 +224,13 @@ export default function OnboardingRatingStep({
                 style={{ height: "100%", background: "var(--color-like)", borderRadius: "3px" }}
               />
             </div>
+            {onSwitchToGrid && (
+              <div style={{ display: "flex", justifyContent: "center" }}>
+                <button type="button" className="ob-switch-link" onClick={onSwitchToGrid}>
+                  Rather pick favourites from a grid? Switch
+                </button>
+              </div>
+            )}
           </div>
         )}
 

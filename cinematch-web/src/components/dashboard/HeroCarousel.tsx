@@ -10,7 +10,7 @@ import { useBackdrop, usePoster, useTitleLogo } from "@/lib/usePoster";
 import HeroTrailer from "@/components/dashboard/HeroTrailer";
 import { emojiBurst } from "@/lib/emojiBurst";
 import { heroPalette, paletteSourceFor, type HeroPalette } from "@/lib/heroPalette";
-import { useHeroTrailersHeld } from "@/lib/heroTrailerHold";
+import { useHeroTrailersHeld, useHeroTrailersPaused } from "@/lib/heroTrailerHold";
 import { setTrailerConsent, useTrailerConsent } from "@/lib/privacy";
 
 const ROTATE_MS = 8000;
@@ -146,9 +146,11 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   // While a foreground trailer plays (detail modal), phones release the hero's
   // own players: three 1080p players at once starve the one being watched.
   const trailerHeld = useHeroTrailersHeld() && isTouch;
+  // Anything covering the hero (detail modal, "See all") stops its preview.
+  const covered = useHeroTrailersPaused();
   const warmTrailer = canPreview && autoAllowed && !trailerHeld;
   const previewActive =
-    canPreview && !trailerHeld && (manualPreview || (autoAllowed && (hoverIntent || autoIntent))) && !offscreen && !tabHidden;
+    canPreview && !trailerHeld && !covered && (manualPreview || (autoAllowed && (hoverIntent || autoIntent))) && !offscreen && !tabHidden;
 
   useEffect(() => () => {
     if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
@@ -183,7 +185,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   const movie = items[safeIndex];
   const currentId = movie ? Number(recommendationId(movie)) : 0;
   const trailerPlaying = trailerPlayingId === currentId;
-  const rotationPaused = paused || focusWithin || offscreen || tabHidden || manualPreview || trailerPlaying;
+  const rotationPaused = paused || focusWithin || offscreen || tabHidden || covered || manualPreview || trailerPlaying;
 
   // The Preview / ▶ control does what it shows. A hover or auto-start that
   // is still loading isn't "on" from the user's point of view, so pressing
@@ -294,7 +296,18 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
       out.push(order[k]);
       if (!primedIds.has(order[k])) break; // next one waits its turn
     }
-    return out;
+    // Desktop keeps every player it has already primed. Dropping them when
+    // rotation reached a cold slide meant unloading and re-downloading them
+    // a few seconds later.
+    if (!isTouch) {
+      for (const id of ids) if (primedIds.has(id) && !out.includes(id)) out.push(id);
+    }
+    // Render in slide order, never "showing slide first": a keyed list
+    // whose order changes makes React MOVE the iframes, and a moved iframe
+    // reloads — a new, untracked player that kept playing (and, once the
+    // user had unmuted, was heard) behind the slide actually showing.
+    const slot = new Map(ids.map((id, k) => [id, k]));
+    return out.sort((a, b) => (slot.get(a) ?? 0) - (slot.get(b) ?? 0));
   }, [canPreview, items, warmTrailer, previewActive, safeIndex, isTouch, primedIds]);
   const noop = useCallback(() => {}, []);
 
@@ -421,6 +434,13 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
       }}
       onMouseEnter={handleHeroEnter}
       onMouseLeave={handleHeroLeave}
+      // ←/→ while focus is inside the hero (its arrows, dots, buttons).
+      onKeyDown={(e) => {
+        if (items.length < 2 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        goTo(safeIndex + (e.key === "ArrowRight" ? 1 : -1));
+      }}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={clearTouch}
@@ -500,6 +520,33 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
             </svg>
           )}
         </button>
+      )}
+
+      {/* Desktop prev/next. Touch screens swipe instead (CSS hides these
+          on hover-less devices and phone widths). */}
+      {items.length > 1 && (
+        <>
+          <button
+            type="button"
+            className="hero-arrow hero-arrow--prev"
+            onClick={() => goTo(safeIndex - 1)}
+            aria-label="Previous featured title"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="hero-arrow hero-arrow--next"
+            onClick={() => goTo(safeIndex + 1)}
+            aria-label="Next featured title"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+          </button>
+        </>
       )}
 
       {/* Pagination dots */}

@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import BackButton from "@/components/ui/BackButton";
 import { recommendationId, type Recommendation } from "@/lib/api";
 import { pushBackHandler } from "@/lib/backStack";
+import { pauseHeroTrailers } from "@/lib/heroTrailerHold";
 import { useMounted } from "@/lib/useMounted";
 import { ShelfCardGridItem } from "./ShelfRow";
 import { SkeletonCard } from "@/components/ui/Skeleton";
@@ -32,6 +33,8 @@ interface Props {
 
 export default function CollectionOverlay({ collection, onBack, onMovieClick, onQuickAction, onLoadMore, seenIds }: Props) {
   const mounted = useMounted();
+  // Covers the dashboard, hero included: its trailer stops meanwhile.
+  useEffect(() => pauseHeroTrailers(), []);
 
   const [extraItems, setExtraItems] = useState<Recommendation[]>([]);
   const [dismissedIds, setDismissedIds] = useState<Set<number>>(() => new Set());

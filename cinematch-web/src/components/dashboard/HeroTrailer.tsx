@@ -109,6 +109,12 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
   const onPrimedRef = useRef(onPrimed);
   /** Reveal entry point from the message effect (needs its timers). */
   const revealRef = useRef<(() => void) | null>(null);
+  /** Bumped when the iframe reloads (anything that moves it in the DOM
+   *  does that). The new document is a brand-new player: it autoplays
+   *  hidden, knows nothing of our handshake and would keep running —
+   *  with sound, once the user had unmuted — unless we talk to it again. */
+  const [reloadGen, setReloadGen] = useState(0);
+  const loadsRef = useRef(0);
   const [box, setBox] = useState({ w: 0, h: 0 });
   // Track the trailer box so the oversized player keeps covering it.
   const boxRef = useCallback((el: HTMLDivElement | null) => {
@@ -207,6 +213,10 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
       if (state === 1 && !playingRef.current) {
         playingRef.current = true;
         playStartedAt = performance.now();
+        // Only the showing slide may ever be heard. Hidden runs (priming, a
+        // reloaded player's autoplay) are forced silent: YouTube shares the
+        // mute choice between its players, so the URL's mute=1 isn't enough.
+        if (!activeRef.current || mutedRef.current) post("mute");
         post("setPlaybackQualityRange", [QUALITY_PREFERENCE[QUALITY_PREFERENCE.length - 1], QUALITY_PREFERENCE[0]]);
         post("setPlaybackQuality", [QUALITY_PREFERENCE[QUALITY_PREFERENCE.length - 1]]);
         if (activeRef.current) {
@@ -268,7 +278,7 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
       setPlaying(false);
       setReady(false);
     };
-  }, [mounted, tmdbId, post]);
+  }, [mounted, tmdbId, post, reloadGen]);
 
   // Start / stop with the user's intent. Always muted first (browsers allow
   // muted playback); the sound toggle unmutes after.
@@ -279,6 +289,8 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
       // watched or primed goes back to waiting, paused and buffered; one
       // still on its first hidden priming run keeps priming.
       if (ready && (primedRef.current || shownRef.current || wasActiveRef.current)) {
+        // Silence first: if the pause is ever lost, it still can't be heard.
+        post("mute");
         post("pauseVideo");
         primedRef.current = true;
       }
@@ -300,11 +312,12 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
     onPlayingChange(mounted && active && playing);
   }, [mounted, active, playing, onPlayingChange]);
 
-  // Mute / unmute through the player API (no reload, no re-buffer).
+  // Mute / unmute through the player API (no reload, no re-buffer). Only
+  // the showing slide's player is ever unmuted.
   useEffect(() => {
     if (!mounted || !playing) return;
-    post(muted ? "mute" : "unMute");
-  }, [muted, mounted, playing, post]);
+    post(muted || !active ? "mute" : "unMute");
+  }, [muted, mounted, playing, active, post]);
 
   if (!mounted) return null;
 
@@ -322,6 +335,11 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
         tabIndex={-1}
         allow="autoplay; encrypted-media; picture-in-picture"
         referrerPolicy="strict-origin-when-cross-origin"
+        onLoad={() => {
+          // The first load is the normal start; any later one is a reload.
+          loadsRef.current += 1;
+          if (loadsRef.current > 1) setReloadGen((g) => g + 1);
+        }}
       />
     </div>
   );

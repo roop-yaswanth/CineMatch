@@ -112,12 +112,16 @@ const PosterCard = memo(function PosterCard({
   movie,
   rank,
   priority,
+  landscape = false,
   onOpen,
   onQuickAction,
 }: {
   movie: Recommendation;
   rank?: number;
   priority?: boolean;
+  /** 16:9 backdrop card (the Top 10 row): ten portrait posters left most of
+   *  a wide screen empty, ten wide cards always fill the rail. */
+  landscape?: boolean;
   onOpen: (movie: Recommendation) => void;
   onQuickAction?: (movie: Recommendation, action: QuickAction) => void;
 }) {
@@ -127,11 +131,16 @@ const PosterCard = memo(function PosterCard({
   // dashboard mounts ~450 cards and most are never seen.
   const nearViewport = useInViewOnce(cardRef, "400px");
   const poster = usePoster(movie.poster_path, tmdbId, "w342", movie.original_language, priority || nearViewport);
-  // The landscape backdrop is only used by the desktop hover preview, so it
-  // is fetched when the pointer arrives (racing the 700ms open delay).
+  // Portrait cards use the landscape backdrop only for the desktop hover
+  // preview, so it is fetched when the pointer arrives (racing the 700ms
+  // open delay). Landscape cards show it, so they fetch it like the poster.
   const [previewArmed, setPreviewArmed] = useState(false);
-  const backdrop = useBackdrop(movie.backdrop_path, tmdbId, "w780", previewArmed);
+  const backdrop = useBackdrop(movie.backdrop_path, tmdbId, "w780", previewArmed || (landscape && (priority || nearViewport)));
   const previewImage = backdrop.src || poster;
+  // No backdrop at all: the poster, centred on a blurred copy of itself.
+  // Only once the lookup has run (an off-screen card hasn't asked yet).
+  const landscapeFallback = landscape && (priority || nearViewport) && !backdrop.src && !backdrop.loading;
+  const cardImage = landscape ? backdrop.src || poster : poster;
   const imdb = movie.imdb_rating ? movie.imdb_rating.toFixed(1) : null;
   const [isHovered, setIsHovered] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
@@ -213,7 +222,7 @@ const PosterCard = memo(function PosterCard({
   return (
     <div
       ref={cardRef}
-      className="shelf-card-wrap"
+      className={`shelf-card-wrap${landscape ? " shelf-card-wrap--landscape" : ""}`}
       style={{ position: "relative" }}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
@@ -230,14 +239,18 @@ const PosterCard = memo(function PosterCard({
           data-press="off"
           aria-label={`${movie.title}${yearLabel(movie) ? ` (${yearLabel(movie)})` : ""} — open details`}
         />
-        <div className={`shelf-poster-box${imgLoaded ? " is-loaded" : ""}`}>
+        <div className={`shelf-poster-box${landscape ? " shelf-poster-box--landscape" : ""}${imgLoaded ? " is-loaded" : ""}`}>
           {rank != null && (
             <span className="shelf-rank-num" aria-hidden>{rank}</span>
           )}
 
+          {landscapeFallback && (
+            <img src={poster} alt="" aria-hidden className="shelf-landscape-blur" draggable={false} />
+          )}
           <img
-            src={poster}
+            src={cardImage}
             alt=""
+            className={landscapeFallback ? "shelf-landscape-poster" : undefined}
             loading={priority ? "eager" : "lazy"}
             fetchPriority={priority ? "high" : undefined}
             decoding="async"
@@ -958,6 +971,7 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
                 <PosterCard
                   movie={m}
                   rank={shelf.variant === "ranked" ? i + 1 : undefined}
+                  landscape={shelf.variant === "ranked"}
                   priority={priority && i < 4}
                   onOpen={openMovie}
                   onQuickAction={quickAction}

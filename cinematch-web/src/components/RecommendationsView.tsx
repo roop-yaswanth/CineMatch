@@ -87,8 +87,8 @@ export default function RecommendationsView({
   const { openPreferences, openTutorial } = useSession();
   const openPrefs = useCallback(() => openPreferences(), [openPreferences]);
 
-  // "/" jumps to search from anywhere on the dashboard (desktop convention
-  // shared by GitHub, YouTube, Letterboxd); ignored while typing.
+  // "/" jumps to search from anywhere on the dashboard (a common desktop
+  // shortcut on large web apps); ignored while typing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;

@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 
 import { apiImdbTitle, languageLabel, posterUrl, type ImdbTitle } from "@/lib/api";
 import { pushBackHandler } from "@/lib/backStack";
+import { pauseHeroTrailers } from "@/lib/heroTrailerHold";
 import {
   fetchTvSeason,
   fetchTvShow,
@@ -250,6 +251,8 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
     if (!isOpen) return;
     return pushBackHandler(() => onCloseRef.current());
   }, [isOpen]);
+  // The dashboard hero's trailer stops while this page covers it.
+  useEffect(() => (isOpen ? pauseHeroTrailers() : undefined), [isOpen]);
   const layeredRef = useRef(false);
   useEffect(() => {
     layeredRef.current = !!playerKey || activePersonId != null;
