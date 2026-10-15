@@ -1451,58 +1451,6 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                         )}
 
                       </div>
-
-                      {/* Where to Watch opens inline under the poster and scrolls
-                          with the sheet (it used to overlay the poster in its
-                          own scroll box, which clipped the list's end). */}
-                      <AnimatePresence initial={false}>
-                        {showWatchProviders && hasTmdb && (
-                          <motion.div
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: "auto" }}
-                            exit={{ opacity: 0, height: 0 }}
-                            transition={{
-                              height: { duration: 0.28, ease: [0.16, 1, 0.3, 1] },
-                              opacity: { duration: 0.22, ease: "easeOut" },
-                            }}
-                            style={{ overflow: "hidden" }}
-                          >
-                            <div style={{ paddingTop: "14px" }}>
-                              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
-                                <h4 style={{ margin: 0, fontSize: "12px", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: "#fff" }}>
-                                  Where to Watch
-                                </h4>
-                                <button
-                                  type="button"
-                                  onClick={() => setShowWatchProviders(false)}
-                                  aria-label="Close where to watch"
-                                  style={{
-                                    background: "rgba(255,255,255,0.1)",
-                                    border: "none",
-                                    color: "rgba(255,255,255,0.8)",
-                                    cursor: "pointer",
-                                    fontSize: "12px",
-                                    fontWeight: 600,
-                                    borderRadius: "50%",
-                                    width: "22px",
-                                    height: "22px",
-                                    display: "flex",
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                  }}
-                                >
-                                  ✕
-                                </button>
-                              </div>
-                              <WatchProvidersPanel
-                                tmdbId={(movie.tmdb_id ?? movie.id) as number}
-                                defaultCountry={guessedCountry}
-                                movieTitle={movie.title}
-                              />
-                            </div>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
                     </div>
 
                     {/* Right Column: Title, Info, Trailer, Overview, Rate */}
@@ -1556,6 +1504,61 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                       </div>
                     </div>
                   </div>
+
+                  {/* Where to Watch: a full-width strip under poster + details
+                      (country | Stream | Rent | Buy), scrolling with the
+                      sheet. It used to overlay the poster in its own scroll
+                      box, then sat in the 290px poster column, which left
+                      most of the sheet's width empty. */}
+                  <AnimatePresence initial={false}>
+                    {showWatchProviders && hasTmdb && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{
+                          height: { duration: 0.28, ease: [0.16, 1, 0.3, 1] },
+                          opacity: { duration: 0.22, ease: "easeOut" },
+                        }}
+                        style={{ overflow: "hidden" }}
+                      >
+                        <div style={{ paddingTop: "4px" }}>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
+                            <h4 style={{ margin: 0, fontSize: "12px", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: "#fff" }}>
+                              Where to Watch
+                            </h4>
+                            <button
+                              type="button"
+                              onClick={() => setShowWatchProviders(false)}
+                              aria-label="Close where to watch"
+                              style={{
+                                background: "rgba(255,255,255,0.1)",
+                                border: "none",
+                                color: "rgba(255,255,255,0.8)",
+                                cursor: "pointer",
+                                fontSize: "12px",
+                                fontWeight: 600,
+                                borderRadius: "50%",
+                                width: "22px",
+                                height: "22px",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                              }}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                          <WatchProvidersPanel
+                            tmdbId={(movie.tmdb_id ?? movie.id) as number}
+                            defaultCountry={guessedCountry}
+                            movieTitle={movie.title}
+                            layout="columns"
+                          />
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
 
                   {/* ── Bottom Half: FULL-WIDTH Cast & More Like This across the entire modal width ── */}
                   <div style={{ display: "flex", flexDirection: "column", gap: "24px", paddingTop: "8px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>

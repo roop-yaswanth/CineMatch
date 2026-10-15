@@ -13,6 +13,11 @@ interface Props {
   kind?: "movie" | "tv";
   defaultCountry?: string; // ISO 3166-1 alpha-2, e.g. "US", "IN"
   movieTitle?: string;     // Used to build a JustWatch deep-link slug
+  /** "stack" (default): one row per category, for narrow spaces and phones.
+   *  "columns": country | Stream | Rent | Buy side by side, for a full-width
+   *  desktop strip; each column is as wide as its icons and wraps them when
+   *  space runs out. */
+  layout?: "stack" | "columns";
 }
 
 // Map our app region labels → ISO country codes for the default-country guess.
@@ -187,9 +192,12 @@ function ProviderRow({
   providers,
   link,
   directLinks,
+  column = false,
 }: {
   title: string;
   category: ProviderCategory;
+  /** Render as one column of the "columns" layout (divider on the left). */
+  column?: boolean;
   providers?: WatchProvider[];
   /** TMDB's watch page for this country: the fallback for every icon. */
   link?: string;
@@ -198,7 +206,13 @@ function ProviderRow({
 }) {
   if (!providers || providers.length === 0) return null;
   return (
-    <div style={{ marginTop: "10px" }}>
+    <div
+      style={
+        column
+          ? { flex: "0 1 auto", minWidth: "52px", paddingLeft: "24px", borderLeft: "1px solid rgba(255,255,255,0.08)" }
+          : { marginTop: "10px" }
+      }
+    >
       <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "8px" }}>
         <span style={{ fontSize: "10px", fontWeight: 700, color: "rgba(255,255,255,0.5)", textTransform: "uppercase", letterSpacing: "0.07em" }}>{title}</span>
         <span style={{ fontSize: "10px", fontWeight: 700, color: "rgba(255,255,255,0.3)", background: "rgba(255,255,255,0.07)", borderRadius: "20px", padding: "1px 6px" }}>{providers.length}</span>
@@ -314,7 +328,7 @@ const panelCardStyle: React.CSSProperties = {
   WebkitBackdropFilter: "blur(18px) saturate(1.4)",
 };
 
-export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCountry }: Props) {
+export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCountry, layout = "stack" }: Props) {
   const cached = watchProvidersCache.get(providersKey(tmdbId, kind));
   const [data, setData] = useState<WatchProvidersResponse | null>(cached ?? null);
   const [loading, setLoading] = useState(!cached);
@@ -468,118 +482,149 @@ export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCou
     );
   }
 
+  const countryButton = (
+    <button
+      ref={triggerRef}
+      onClick={() => setPickerOpen((s) => !s)}
+      aria-expanded={pickerOpen}
+      aria-haspopup="listbox"
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "8px",
+        background: pickerOpen ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.08)",
+        border: `1px solid ${pickerOpen ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.14)"}`,
+        borderRadius: "var(--radius-pill)",
+        padding: "6px 12px",
+        fontSize: "13px",
+        fontWeight: 600,
+        color: "#fff",
+        cursor: "pointer",
+        transition: "background 0.15s, border-color 0.15s",
+      }}
+    >
+      <span style={{ fontSize: "15px", lineHeight: 1 }}>{flagEmoji(country)}</span>
+      <span>{countryName(country)}</span>
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.7, transform: pickerOpen ? "rotate(180deg)" : "none", transition: "transform 0.18s" }}>
+        <polyline points="6 9 12 15 18 9" />
+      </svg>
+    </button>
+  );
+
+  /* Country picker — an inline expanding section (no bottom sheet / no
+     overlay), so its search input renders inside the panel itself. */
+  const countryPicker = (
+    <AnimatePresence initial={false}>
+      {pickerOpen && (
+        <motion.div
+          ref={popoverRef}
+          role="listbox"
+          initial={{ height: 0, opacity: 0, marginTop: 0 }}
+          animate={{ height: "auto", opacity: 1, marginTop: 12 }}
+          exit={{ height: 0, opacity: 0, marginTop: 0 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          style={{
+            overflow: "hidden",
+            background: "rgba(255,255,255,0.04)",
+            border: "1px solid rgba(255,255,255,0.10)",
+            borderRadius: "10px",
+          }}
+        >
+          <div style={{ padding: "10px" }}>
+            <CountryListContents
+              countries={filteredCountries}
+              current={country}
+              countryQuery={countryQuery}
+              setCountryQuery={setCountryQuery}
+              onPick={(c) => {
+                setCountry(c);
+                setPickerOpen(false);
+              }}
+              maxListHeight="210px"
+            />
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+
+  const rows = (column: boolean) =>
+    current ? (
+      <>
+        <ProviderRow column={column} title="Stream" category="flatrate" providers={current.flatrate} link={current.link} directLinks={directLinks} />
+        <ProviderRow column={column} title="Free" category="free" providers={current.free} link={current.link} directLinks={directLinks} />
+        <ProviderRow column={column} title="With Ads" category="ads" providers={current.ads} link={current.link} directLinks={directLinks} />
+        <ProviderRow column={column} title="Rent" category="rent" providers={current.rent} link={current.link} directLinks={directLinks} />
+        <ProviderRow column={column} title="Buy" category="buy" providers={current.buy} link={current.link} directLinks={directLinks} />
+      </>
+    ) : (
+      <div style={{ marginTop: column ? 0 : "10px", fontSize: "12px", color: "rgba(255,255,255,0.45)" }}>
+        Not listed for this country.
+      </div>
+    );
+
+  // TMDB's terms require crediting JustWatch wherever its watch-provider
+  // data is shown.
+  const credit = (
+    <div style={{ marginTop: "12px", display: "flex", justifyContent: "flex-end", alignItems: "center" }}>
+      <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.35)" }}>
+        Powered by{" "}
+        <a
+          href="https://www.justwatch.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ color: "rgba(255,255,255,0.55)", textDecoration: "underline", textUnderlineOffset: "2px" }}
+        >
+          JustWatch
+        </a>
+        {" "}· via TMDB
+        {directLinks && directLinks.length > 0 && (
+          <>
+            {" "}· links by{" "}
+            <a
+              href="https://www.movieofthenight.com/about/api"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: "rgba(255,255,255,0.55)", textDecoration: "underline", textUnderlineOffset: "2px" }}
+            >
+              Movie of the Night
+            </a>
+          </>
+        )}
+      </span>
+    </div>
+  );
+
+  if (layout === "columns") {
+    // Desktop strip: country | Stream | Rent | Buy, always one row. Each
+    // column is as wide as its icons on one line; when the row runs out of
+    // room the columns narrow and wrap their own icons (a whole column
+    // dropping to a new line left its divider dangling at the left edge).
+    return (
+      <div style={panelCardStyle}>
+        <div style={{ display: "flex", alignItems: "flex-start", columnGap: "24px" }}>
+          <div style={{ flex: "0 0 auto", display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "8px", width: pickerOpen ? "260px" : undefined }}>
+            <span style={{ fontSize: "10px", fontWeight: 700, color: "rgba(255,255,255,0.5)", textTransform: "uppercase", letterSpacing: "0.07em" }}>Available in</span>
+            {countryButton}
+            <div style={{ width: "100%" }}>{countryPicker}</div>
+          </div>
+          {rows(true)}
+        </div>
+        {credit}
+      </div>
+    );
+  }
+
   return (
     <div style={panelCardStyle}>
       {/* Country selector row — compact: no verbose label, just flag+name+chevron */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
         <span style={{ fontSize: "11px", color: "rgba(255,255,255,0.4)", letterSpacing: "0.02em" }}>Available in</span>
-        <button
-          ref={triggerRef}
-          onClick={() => setPickerOpen((s) => !s)}
-          aria-expanded={pickerOpen}
-          aria-haspopup="listbox"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-            background: pickerOpen ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.08)",
-            border: `1px solid ${pickerOpen ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.14)"}`,
-            borderRadius: "var(--radius-pill)",
-            padding: "6px 12px",
-            fontSize: "13px",
-            fontWeight: 600,
-            color: "#fff",
-            cursor: "pointer",
-            transition: "background 0.15s, border-color 0.15s",
-          }}
-        >
-          <span style={{ fontSize: "15px", lineHeight: 1 }}>{flagEmoji(country)}</span>
-          <span>{countryName(country)}</span>
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.7, transform: pickerOpen ? "rotate(180deg)" : "none", transition: "transform 0.18s" }}>
-            <polyline points="6 9 12 15 18 9" />
-          </svg>
-        </button>
+        {countryButton}
       </div>
-
-      {/* Country picker — inline expanding section, same on mobile + desktop.
-          Stays inside the Where-to-Watch box so the search input renders
-          embedded in the panel itself (no bottom sheet / no overlay). */}
-      <AnimatePresence initial={false}>
-        {pickerOpen && (
-          <motion.div
-            ref={popoverRef}
-            role="listbox"
-            initial={{ height: 0, opacity: 0, marginTop: 0 }}
-            animate={{ height: "auto", opacity: 1, marginTop: 12 }}
-            exit={{ height: 0, opacity: 0, marginTop: 0 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            style={{
-              overflow: "hidden",
-              background: "rgba(255,255,255,0.04)",
-              border: "1px solid rgba(255,255,255,0.10)",
-              borderRadius: "10px",
-            }}
-          >
-            <div style={{ padding: "10px" }}>
-              <CountryListContents
-                countries={filteredCountries}
-                current={country}
-                countryQuery={countryQuery}
-                setCountryQuery={setCountryQuery}
-                onPick={(c) => {
-                  setCountry(c);
-                  setPickerOpen(false);
-                }}
-                maxListHeight="210px"
-              />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {current ? (
-        <>
-          <ProviderRow title="Stream" category="flatrate" providers={current.flatrate} link={current.link} directLinks={directLinks} />
-          <ProviderRow title="Free" category="free" providers={current.free} link={current.link} directLinks={directLinks} />
-          <ProviderRow title="With Ads" category="ads" providers={current.ads} link={current.link} directLinks={directLinks} />
-          <ProviderRow title="Rent" category="rent" providers={current.rent} link={current.link} directLinks={directLinks} />
-          <ProviderRow title="Buy" category="buy" providers={current.buy} link={current.link} directLinks={directLinks} />
-        </>
-      ) : (
-        <div style={{ marginTop: "10px", fontSize: "12px", color: "rgba(255,255,255,0.45)" }}>
-          Not listed for this country.
-        </div>
-      )}
-
-      {/* TMDB's terms require crediting JustWatch wherever its
-          watch-provider data is shown. */}
-      <div style={{ marginTop: "12px", display: "flex", justifyContent: "flex-end", alignItems: "center" }}>
-        <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.35)" }}>
-          Powered by{" "}
-          <a
-            href="https://www.justwatch.com"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ color: "rgba(255,255,255,0.55)", textDecoration: "underline", textUnderlineOffset: "2px" }}
-          >
-            JustWatch
-          </a>
-          {" "}· via TMDB
-          {directLinks && directLinks.length > 0 && (
-            <>
-              {" "}· links by{" "}
-              <a
-                href="https://www.movieofthenight.com/about/api"
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{ color: "rgba(255,255,255,0.55)", textDecoration: "underline", textUnderlineOffset: "2px" }}
-              >
-                Movie of the Night
-              </a>
-            </>
-          )}
-        </span>
-      </div>
+      {countryPicker}
+      {rows(false)}
+      {credit}
     </div>
   );
 }
