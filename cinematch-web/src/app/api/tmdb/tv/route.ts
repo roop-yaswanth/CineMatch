@@ -59,7 +59,7 @@ interface RawTv {
     }>;
   };
   content_ratings?: { results?: Array<{ iso_3166_1: string; rating?: string }> };
-  external_ids?: { imdb_id?: string | null };
+  external_ids?: { imdb_id?: string | null; tvdb_id?: number | null };
   images?: {
     logos?: Array<{ file_path: string; iso_639_1?: string | null; aspect_ratio?: number }>;
     posters?: Array<{ file_path: string; iso_639_1?: string | null }>;
@@ -154,6 +154,7 @@ export async function GET(req: NextRequest) {
       episode_runtime,
       certification,
       imdb_id: d.external_ids?.imdb_id || null,
+      tvdb_id: d.external_ids?.tvdb_id || null,
       seasons: (d.seasons ?? [])
         .filter((s) => (s.episode_count ?? 0) > 0)
         .map((s) => ({

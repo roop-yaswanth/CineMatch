@@ -81,7 +81,19 @@ function useNowSeconds(): number {
   return now;
 }
 
-export function AnimeNextEpisode({ view, fallback = null }: { view: NextEpisodeView; fallback?: ReactNode }) {
+/**
+ * A countdown to the next episode. Also used for other shows, with TVmaze's
+ * time (`source` credits it).
+ */
+export function AnimeNextEpisode({
+  view,
+  fallback = null,
+  source,
+}: {
+  view: NextEpisodeView;
+  fallback?: ReactNode;
+  source?: { label: string; url: string };
+}) {
   const now = useNowSeconds();
   // The page can stay open past an airing: move on to the next scheduled one,
   // and back to TMDB's block when none is left.
@@ -98,6 +110,11 @@ export function AnimeNextEpisode({ view, fallback = null }: { view: NextEpisodeV
         {whenFormat.format(new Date(cur.airingAt * 1000))} · <span className="tv-next-countdown">{formatCountdown(cur.airingAt - now)}</span>
       </span>
       {view.weekly && <span className="tv-next-weekly">New episodes {view.weekly}</span>}
+      {source && (
+        <a className="tv-next-source" href={source.url} target="_blank" rel="noopener noreferrer">
+          Schedule via {source.label}
+        </a>
+      )}
       {rest.length > 0 && (
         <ul className="tv-next-later" aria-label="Later episodes">
           {rest.map((l) => (

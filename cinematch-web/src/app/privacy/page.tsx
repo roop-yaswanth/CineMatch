@@ -147,6 +147,12 @@ export default function PrivacyPage() {
           streaming links). Your browser loads character photos and cover art directly from
           AniList&rsquo;s image servers, so AniList receives your IP address.
         </li>
+        <li>
+          <strong>Wikidata, Wikipedia, MDBList and TVmaze</strong>: awards, box office,
+          series order, &ldquo;About this film&rdquo; summaries, critic and audience scores,
+          and TV air times. Our server looks these up by public title ids only; your
+          browser never contacts them and nothing about you is sent.
+        </li>
       </ul>
       <p>
         We may also disclose data if the law requires it, or to protect the rights and

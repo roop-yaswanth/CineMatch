@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import type { MouseEvent } from "react";
 import { createDeviceFlag } from "@/lib/deviceFlag";
 import type { AnimeShowData, AnimeShowResponse } from "@/lib/anilist-core";
+import type { TvmazeNext, TvmazeNextResponse } from "@/lib/tvmaze-core";
 
 /**
  * TV shows (series, anime, cartoons) inside CineMatch.
@@ -76,6 +77,8 @@ export interface TvShowDetails {
   episode_runtime: number | null;
   certification: string | null;
   imdb_id: string | null;
+  /** TheTVDB id; with imdb_id, finds the show on TVmaze. */
+  tvdb_id: number | null;
   seasons: TvSeasonSummary[];
   next_episode: TvEpisodeRef | null;
   last_episode: TvEpisodeRef | null;
@@ -155,6 +158,33 @@ export function fetchAnimeShow(id: number): Promise<AnimeShowData | null> {
       if (!anime) animeCache.delete(id);
     });
     animeCache.set(id, p);
+  }
+  return p;
+}
+
+const tvmazeCache = new Map<string, Promise<TvmazeNext | null>>();
+
+/**
+ * TVmaze's next episode for a show that isn't anime (see /api/tvmaze/next).
+ * Never throws: null keeps TMDB's own "Next episode" block. Answers are kept
+ * for the page's lifetime; a null is asked again on the next open.
+ */
+export function fetchTvmazeNext(show: Pick<TvShowDetails, "imdb_id" | "tvdb_id">): Promise<TvmazeNext | null> {
+  const params = new URLSearchParams();
+  if (show.imdb_id) params.set("imdb", show.imdb_id);
+  if (show.tvdb_id) params.set("tvdb", String(show.tvdb_id));
+  const key = params.toString();
+  if (!key) return Promise.resolve(null);
+  let p = tvmazeCache.get(key);
+  if (!p) {
+    p = fetch(`/api/tvmaze/next?${key}`)
+      .then((r) => (r.ok ? (r.json() as Promise<TvmazeNextResponse>) : { next: null }))
+      .then((d) => d?.next ?? null)
+      .catch(() => null);
+    p.then((next) => {
+      if (!next) tvmazeCache.delete(key);
+    });
+    tvmazeCache.set(key, p);
   }
   return p;
 }

@@ -16,7 +16,7 @@
  * Session & Auth management is handled on the client via SessionContext.
  */
 
-const CACHE_VERSION = "26.10.15.1";
+const CACHE_VERSION = "26.10.15.7";
 const SHELL_CACHE = `cinematch-shell-${CACHE_VERSION}`;
 const API_CACHE = `cinematch-api-${CACHE_VERSION}`;
 
@@ -31,6 +31,8 @@ const CACHEABLE_API = [
   "/api/imdb/",
   "/api/movies/similar",
   "/api/anilist/", // anime details: public, keyed by TMDB id only
+  "/api/film/", // scores, awards, Wikipedia blurb, award shelves: public, keyed by TMDB id / award
+  "/api/tvmaze/", // next-episode times: public, keyed by public show ids
 ];
 
 // Static shell assets — DO NOT include "/" as it is a dynamic redirect route that causes TypeError: Failed to fetch in cache.addAll

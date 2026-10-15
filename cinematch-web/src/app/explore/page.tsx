@@ -38,6 +38,8 @@ import {
 } from "@/lib/api";
 // Domain SSOT imports — SRP: definitions live in domain, pages import them.
 import { LANGUAGE_OPTIONS } from "@/domain/config/appConfig";
+import { AWARD_SHELVES, isAwardShelfId, type AwardShelfId } from "@/lib/film-extras-core";
+import { fetchAwardShelf, type AwardShelfMovie } from "@/lib/filmExtras";
 
 /** Titles per load: the first page and each "Load More" (two TMDB pages). */
 const EXPLORE_PAGE_SIZE = 40;
@@ -84,7 +86,7 @@ const CATEGORIES: CategoryDef[] = [
   { id: "upcoming", label: "Upcoming", subtitle: "Coming soon." },
 ];
 
-type TabId = ExploreCategory | "discover";
+type TabId = ExploreCategory | "discover" | "awards";
 
 const TAB_OPTIONS: Array<{ id: TabId; label: string }> = [
   { id: "trending_day", label: "Trending" },
@@ -92,14 +94,18 @@ const TAB_OPTIONS: Array<{ id: TabId; label: string }> = [
   { id: "top_rated", label: "Top Rated" },
   { id: "now_playing", label: "Now Playing" },
   { id: "upcoming", label: "Upcoming" },
+  { id: "awards", label: "Awards" },
   { id: "discover", label: "Discover" },
 ];
 
 // Mobile title menu: each view with its one-line description.
 const VIEW_MENU_OPTIONS: Array<{ id: TabId; label: string; description: string }> = [
   ...CATEGORIES.map((c) => ({ id: c.id as TabId, label: c.id === "trending_day" ? "Trending" : c.label, description: c.subtitle })),
+  { id: "awards", label: "Awards", description: "Oscar, Cannes, Venice and National Film Award winners." },
   { id: "discover", label: "Discover", description: "Filter the whole catalog by year, genre and more." },
 ];
+
+const AWARD_OPTIONS = (Object.keys(AWARD_SHELVES) as AwardShelfId[]).map((id) => ({ value: id, label: AWARD_SHELVES[id].label }));
 
 const SORT_OPTIONS: Array<{ value: DiscoverSort; label: string }> = [
   { value: "popularity.desc", label: "Most Popular" },
@@ -162,15 +168,28 @@ function ExplorePageInner() {
 
   const initialTab: TabId = (() => {
     const t = searchParams?.get("tab") || "";
-    const known: TabId[] = ["trending_day", "popular", "top_rated", "now_playing", "upcoming", "discover"];
+    const known: TabId[] = ["trending_day", "popular", "top_rated", "now_playing", "upcoming", "awards", "discover"];
     return (known as string[]).includes(t) ? (t as TabId) : "trending_day";
   })();
   const [tab, setTabState] = useState<TabId>(initialTab);
 
+  const [award, setAwardState] = useState<AwardShelfId>(() => {
+    const a = searchParams?.get("award") ?? null;
+    return isAwardShelfId(a) ? a : "best-picture";
+  });
+
   const setTab = (next: TabId) => {
     setTabState(next);
-    const url = next === "trending_day" ? "/explore" : `/explore?tab=${encodeURIComponent(next)}`;
+    const url =
+      next === "trending_day" ? "/explore"
+        : next === "awards" ? `/explore?tab=awards&award=${award}`
+          : `/explore?tab=${encodeURIComponent(next)}`;
     window.history.replaceState(null, "", url);
+  };
+
+  const setAward = (next: AwardShelfId) => {
+    setAwardState(next);
+    window.history.replaceState(null, "", `/explore?tab=awards&award=${next}`);
   };
 
   // Horizontal rows on phones: fade whichever edge has more to scroll.
@@ -198,7 +217,7 @@ function ExplorePageInner() {
 
   // Load paginated grid for a specific category
   useEffect(() => {
-    if (tab === "discover") return;
+    if (tab === "discover" || tab === "awards") return;
     let cancelled = false;
     /* eslint-disable react-hooks/set-state-in-effect */
     setGrid([]);
@@ -230,7 +249,7 @@ function ExplorePageInner() {
   }, [tab, region, selectedLanguage, selectedGenre, sortByFilter]);
 
   const loadMore = useCallback(async () => {
-    if (tab === "discover" || gridLoading || gridPage >= gridTotalPages) return;
+    if (tab === "discover" || tab === "awards" || gridLoading || gridPage >= gridTotalPages) return;
     setGridLoading(true);
     const lang = selectedLanguage || undefined;
     const genre = selectedGenre || undefined;
@@ -314,6 +333,7 @@ function ExplorePageInner() {
   }
 
   const isDiscover = tab === "discover";
+  const isAwards = tab === "awards";
 
   return (
     <div style={{ minHeight: "100dvh", background: "var(--color-bg)", display: "flex", flexDirection: "column" }}>
@@ -352,8 +372,21 @@ function ExplorePageInner() {
           />
         </div>
 
+        {/* Awards: which award's winners */}
+        {isAwards && (
+          <div className="explore-filter-row" style={{ display: "flex", alignItems: "center", gap: "8px", padding: "0 var(--s-header-x) 12px" }}>
+            <FilterPill
+              value={award}
+              onChange={(v) => isAwardShelfId(v) && setAward(v)}
+              options={AWARD_OPTIONS}
+              active
+              ariaLabel="Award"
+            />
+          </div>
+        )}
+
         {/* Global Explore Filters — only shown for standard Category tabs */}
-        {!isDiscover && (
+        {!isDiscover && !isAwards && (
           <div
             ref={filterScrollRef}
             className="explore-filter-row edge-fade"
@@ -400,7 +433,14 @@ function ExplorePageInner() {
 
       {/* Content */}
       <div className="app-container explore-content-container" style={{ flex: 1, width: "100%", padding: "32px 24px var(--s-bottom-clearance)" }}>
-        {isDiscover ? (
+        {isAwards ? (
+          <Awards
+            award={award}
+            userReactions={userReactions}
+            onSelect={(m) => setActive(toDetailMovie(m))}
+            onQuickAction={handleQuickAction}
+          />
+        ) : isDiscover ? (
           <Discover
             region={region}
             userReactions={userReactions}
@@ -505,6 +545,73 @@ function Grid({
             </div>
           )}
         </>
+      )}
+    </div>
+  );
+}
+
+/* ─── Awards ─── */
+/**
+ * Every winner of one award, newest first (Wikidata via /api/film/awards,
+ * with TMDB artwork). Display only: the list is the award's, not ours, so
+ * it is never re-ranked by any rating.
+ */
+function Awards({
+  award,
+  userReactions = {},
+  onSelect,
+  onQuickAction,
+}: {
+  award: AwardShelfId;
+  userReactions?: Record<number, UserReactionEntry>;
+  onSelect: (m: ExploreMovie) => void;
+  onQuickAction?: (movie: MovieLike, action: "love" | "like" | "dislike" | "watchlist") => void;
+}) {
+  const [state, setState] = useState<{ award: AwardShelfId; movies: AwardShelfMovie[] | null; failed: boolean } | null>(null);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    fetchAwardShelf(award)
+      .then((movies) => { if (!cancelled) setState({ award, movies, failed: false }); })
+      .catch(() => { if (!cancelled) setState({ award, movies: null, failed: true }); });
+    return () => { cancelled = true; };
+  }, [award, retry]);
+  const current = state?.award === award ? state : null;
+  const shelf = AWARD_SHELVES[award];
+
+  return (
+    <div>
+      <div className="explore-section-head" style={{ marginBottom: "24px" }}>
+        <h2 className="h-section" style={{ fontSize: "20px", fontWeight: 700 }}>{shelf.label}</h2>
+        <p className="t-meta" style={{ margin: "4px 0 0" }}>
+          {shelf.subtitle} Winner lists from Wikidata.
+        </p>
+      </div>
+      {!current ? (
+        <SkeletonGrid count={12} />
+      ) : current.failed ? (
+        <div style={{ textAlign: "center" }}>
+          <EmptyState title="Couldn't load the winners" description="The awards list is busy right now." />
+          <button className="btn btn-secondary" style={{ marginTop: "16px" }} onClick={() => { setState(null); setRetry((n) => n + 1); }}>
+            Try again
+          </button>
+        </div>
+      ) : (current.movies ?? []).length === 0 ? (
+        <EmptyState title="No winners found" description="Try another award." />
+      ) : (
+        <div className="explore-grid">
+          {(current.movies ?? []).map((m) => (
+            <div key={m.tmdb_id} style={{ cursor: "pointer" }} onClick={() => onSelect(m)}>
+              <MovieCard
+                movie={m}
+                userRating={userReactions[m.tmdb_id]?.rating}
+                isWatchlist={userReactions[m.tmdb_id]?.watchlist}
+                onQuickAction={onQuickAction}
+              />
+              {m.award_year && <div className="explore-award-year">Won {m.award_year}</div>}
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );
