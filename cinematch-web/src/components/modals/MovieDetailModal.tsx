@@ -514,8 +514,12 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
     status === "Planned" ||
     (Boolean(movie.release_date) && new Date(movie.release_date!).getTime() > NOW_MS);
 
-  const matchPct = movie.score !== undefined && movie.score >= 0.70 ? Math.round(movie.score * 100) : null;
-  const matchColor = movie.score !== undefined && movie.score >= 0.85 ? "var(--color-success)" : "var(--color-yellow)";
+  // `score` is the fused model score min-max scaled within one bucket: it
+  // ranks titles inside that bucket and nothing more (every bucket's best
+  // scores ~1.0). Shown as "NN% Match" it read as a probability, so the sheet
+  // only names the bucket's strongest picks instead.
+  const isTopPick = movie.score !== undefined && movie.score >= 0.85;
+  const topPickColor = "var(--color-success)";
   const guessedCountry = userRegion ? (REGION_TO_COUNTRY[userRegion] ?? "US") : "US";
   const hasTmdb = (movie.tmdb_id ?? movie.id) > 0;
 
@@ -1270,21 +1274,21 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                       />
                     </div>
 
-                    {/* Right: Title, Match %, Meta & Genres */}
+                    {/* Right: Title, top-pick label, Meta & Genres */}
                     <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "6px", paddingRight: "28px" }}>
-                      {matchPct && (
+                      {isTopPick && (
                         <div>
                           <span style={{
                             display: "inline-block",
-                            background: `${matchColor}22`,
-                            border: `1px solid ${matchColor}55`,
-                            color: matchColor,
+                            background: `${topPickColor}22`,
+                            border: `1px solid ${topPickColor}55`,
+                            color: topPickColor,
                             borderRadius: "var(--radius-pill)",
                             padding: "2px 8px",
                             fontSize: "11px",
                             fontWeight: 700,
                           }}>
-                            {matchPct}% Match
+                            Top pick for you
                           </span>
                         </div>
                       )}
@@ -1446,33 +1450,32 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                           </motion.button>
                         )}
 
-                        {/* Watch Providers Overlay inside Poster Card */}
-                        <AnimatePresence>
-                          {showWatchProviders && hasTmdb && (
-                            <motion.div
-                              initial={{ opacity: 0 }}
-                              animate={{ opacity: 1 }}
-                              exit={{ opacity: 0 }}
-                              transition={{ duration: 0.18 }}
-                              style={{
-                                position: "absolute",
-                                inset: 0,
-                                background: "rgba(12, 14, 20, 0.92)",
-                                backdropFilter: "blur(16px) saturate(1.4)",
-                                WebkitBackdropFilter: "blur(16px) saturate(1.4)",
-                                display: "flex",
-                                flexDirection: "column",
-                                padding: "16px 14px",
-                                zIndex: 10,
-                                overflowY: "auto",
-                              }}
-                            >
+                      </div>
+
+                      {/* Where to Watch opens inline under the poster and scrolls
+                          with the sheet (it used to overlay the poster in its
+                          own scroll box, which clipped the list's end). */}
+                      <AnimatePresence initial={false}>
+                        {showWatchProviders && hasTmdb && (
+                          <motion.div
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: "auto" }}
+                            exit={{ opacity: 0, height: 0 }}
+                            transition={{
+                              height: { duration: 0.28, ease: [0.16, 1, 0.3, 1] },
+                              opacity: { duration: 0.22, ease: "easeOut" },
+                            }}
+                            style={{ overflow: "hidden" }}
+                          >
+                            <div style={{ paddingTop: "14px" }}>
                               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
                                 <h4 style={{ margin: 0, fontSize: "12px", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: "#fff" }}>
                                   Where to Watch
                                 </h4>
                                 <button
+                                  type="button"
                                   onClick={() => setShowWatchProviders(false)}
+                                  aria-label="Close where to watch"
                                   style={{
                                     background: "rgba(255,255,255,0.1)",
                                     border: "none",
@@ -1496,30 +1499,30 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                                 defaultCountry={guessedCountry}
                                 movieTitle={movie.title}
                               />
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </div>
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
                     </div>
 
                     {/* Right Column: Title, Info, Trailer, Overview, Rate */}
                     <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "20px" }}>
                       {/* Title, Meta, Genres */}
                       <div>
-                        {matchPct && (
+                        {isTopPick && (
                           <div style={{ marginBottom: "8px" }}>
                             <span style={{
                               display: "inline-block",
-                              background: `${matchColor}22`,
-                              border: `1px solid ${matchColor}55`,
-                              color: matchColor,
+                              background: `${topPickColor}22`,
+                              border: `1px solid ${topPickColor}55`,
+                              color: topPickColor,
                               borderRadius: "var(--radius-pill)",
                               padding: "3px 12px",
                               fontSize: "12px",
                               fontWeight: 700,
                               letterSpacing: "0.02em",
                             }}>
-                              {matchPct}% Match
+                              Top pick for you
                             </span>
                           </div>
                         )}
