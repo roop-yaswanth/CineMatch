@@ -9,6 +9,9 @@ import Reveal from "@/components/ui/Reveal";
 import { pushBackHandler } from "@/lib/backStack";
 import type { TrailerVideo } from "@/app/api/tmdb-trailer/route";
 import { holdHeroTrailers, pauseHeroTrailers } from "@/lib/heroTrailerHold";
+import { fetchFilmExtras } from "@/lib/filmExtras";
+import type { FilmExtras } from "@/lib/film-extras-core";
+import { FilmAbout, FilmFacts, FilmLinks, FilmScoreBadges, FilmSeries } from "./FilmExtras";
 
 const NOW_MS = new Date().getTime();
 
@@ -77,6 +80,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   const [activePersonId, setActivePersonId] = useState<number | null>(null);
   const [isMobile, setIsMobile] = useState(false);
   const [imdbLive, setImdbLive] = useState<ImdbTitle | null>(null);
+  const [extras, setExtras] = useState<{ forId: number; data: FilmExtras | null } | null>(null);
   const similarRowRef = useRef<HTMLDivElement>(null);
   const castRowRef = useRef<HTMLDivElement>(null);
 
@@ -224,6 +228,18 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
       .catch(() => { });
     return () => { cancelled = true; };
   }, [movie?.id, movie?.tmdb_id, movie?.imdb_id, isOpen]);
+
+  // Scores, awards, series and the Wikipedia blurb (/api/film/extras).
+  // Never waited for: the sheet is complete without them.
+  useEffect(() => {
+    const id = movie?.tmdb_id ?? movie?.id;
+    if (!isOpen || !id || id <= 0) return;
+    let cancelled = false;
+    fetchFilmExtras(id).then((data) => {
+      if (!cancelled) setExtras({ forId: id, data });
+    });
+    return () => { cancelled = true; };
+  }, [movie?.id, movie?.tmdb_id, isOpen]);
 
   // Eagerly prefetch watch providers on modal open
   useEffect(() => {
@@ -523,6 +539,8 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   const topPickColor = "var(--color-success)";
   const guessedCountry = userRegion ? (REGION_TO_COUNTRY[userRegion] ?? "US") : "US";
   const hasTmdb = (movie.tmdb_id ?? movie.id) > 0;
+  const filmExtras = extras && extras.forId === (movie.tmdb_id ?? movie.id) ? extras.data : null;
+  const imdbId = movie.imdb_id || imdbLive?.imdb_id || null;
 
   const whereToWatchIcon = (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -941,6 +959,23 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   ) : null;
 
   /* ── Cast section ── */
+  const seriesSection = (
+    <FilmSeries
+      extras={filmExtras}
+      onSelect={onMovieSelect ? (e) => {
+        if (!e.tmdbId) return;
+        onMovieSelect({
+          id: e.tmdbId,
+          tmdb_id: e.tmdbId,
+          title: e.title,
+          year: e.year ?? undefined,
+          poster_path: e.poster_path ?? undefined,
+          overview: e.overview ?? undefined,
+        });
+      } : undefined}
+    />
+  );
+
   const castSection = (creditsLoading || cast.length > 0) ? (
     <div>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "12px" }}>
@@ -1303,6 +1338,9 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                     </div>
                   </div>
 
+                  {/* Critic & audience scores (display-only) */}
+                  <FilmScoreBadges extras={filmExtras} compact />
+
                   {/* Primary Action: Trailer Button */}
                   {trailerNode}
 
@@ -1363,6 +1401,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
 
                   {/* Synopsis / Overview */}
                   {overviewNode}
+                  <FilmAbout extras={filmExtras} />
 
                   {/* Why Recommended */}
                   {reasonNode}
@@ -1372,12 +1411,18 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
 
                   {/* Directors & Writers */}
                   {creditsRow}
+                  <FilmFacts extras={filmExtras} />
 
                   {/* Cast Carousel */}
                   {castSection}
 
+                  {/* The series in order (Wikidata) */}
+                  {seriesSection}
+
                   {/* More Like This Carousel */}
                   {similarSection}
+
+                  <FilmLinks extras={filmExtras} imdbId={imdbId} />
                 </div>
               ) : (
 
@@ -1469,6 +1514,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                         {titleBlock}
                         {metaLine}
                         {genresRow && <div style={{ marginTop: "12px" }}>{genresRow}</div>}
+                        <FilmScoreBadges extras={filmExtras} />
                       </div>
 
                       {/* Middle grid: Trailer/Overview/Credits on left + Rate box on right with subtle divider line */}
@@ -1477,8 +1523,10 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
                           {trailerNode}
                           {overviewNode}
+                          <FilmAbout extras={filmExtras} />
                           {reasonNode}
                           {creditsRow}
+                          <FilmFacts extras={filmExtras} />
                         </div>
 
                         {/* Right sub-column: Rate box with subtle vertical divider line */}
@@ -1544,8 +1592,13 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                     {/* Cast Section (full width) */}
                     {castSection}
 
+                    {/* The series in order (Wikidata) */}
+                    {seriesSection}
+
                     {/* More Like This Section (full width) */}
                     {similarSection}
+
+                    <FilmLinks extras={filmExtras} imdbId={imdbId} />
                   </div>
                 </div>
               )}

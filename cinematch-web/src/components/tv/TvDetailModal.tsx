@@ -9,6 +9,7 @@ import { pushBackHandler } from "@/lib/backStack";
 import { pauseHeroTrailers } from "@/lib/heroTrailerHold";
 import {
   fetchAnimeShow,
+  fetchTvmazeNext,
   fetchTvSeason,
   fetchTvShow,
   tmdbTvUrl,
@@ -22,6 +23,7 @@ import Reveal from "@/components/ui/Reveal";
 import { TrailerOverlay, defaultTrailer, type DetailMovie } from "@/components/modals/MovieDetailModal";
 import type { TrailerVideo } from "@/app/api/tmdb-trailer/route";
 import { PersonDetailOverlay } from "@/components/modals/PersonDetailOverlay";
+import { tvmazeNextView, type TvmazeNext } from "@/lib/tvmaze-core";
 import { animeFacts, choiceEpisodes, fansAlsoWatch, looksLikeAnime, matchEpisodeLinks, pickerSeasonCount, reconcileNext, seasonChoices, type AnimeShowData } from "@/lib/anilist-core";
 import { AnimeBadges, AnimeCharacters, AnimeNextEpisode, AnimeRail } from "@/components/tv/AnimeBits";
 
@@ -253,6 +255,7 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   // AniList details for anime (null: not anime, no match or unavailable).
   const [anime, setAnime] = useState<{ forId: number; data: AnimeShowData | null } | null>(null);
   const [animeAt, setAnimeAt] = useState(() => Date.now() / 1000);
+  const [tvmaze, setTvmaze] = useState<{ forId: number; data: TvmazeNext | null; at: number } | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const castRowRef = useRef<HTMLDivElement>(null);
@@ -367,6 +370,21 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
     };
   }, [show, isAnime]);
   const animeData = anime?.forId === id && show?.id === id ? anime.data : null;
+
+  // TVmaze's exact air time, for shows that aren't anime (anime get
+  // AniList's). Only when TMDB says the show is still running; never waited for.
+  const wantsTvmaze = !!show && !isAnime && (show.in_production || !!show.next_episode) && !!(show.imdb_id || show.tvdb_id);
+  useEffect(() => {
+    if (!show || !wantsTvmaze) return;
+    let cancelled = false;
+    fetchTvmazeNext(show).then((data) => {
+      if (!cancelled) setTvmaze({ forId: show.id, data, at: Date.now() / 1000 });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [show, wantsTvmaze]);
+  const tvmazeData = tvmaze?.forId === id && show?.id === id ? tvmaze : null;
   // Latest AniList trailer for the trailer fetch's callback (AniList can land after the click).
   const animeTrailerRef = useRef<string | null>(null);
   useEffect(() => {
@@ -638,7 +656,14 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
     </div>
   ) : null;
   // AniList's timed block; TMDB's again once every scheduled airing has passed.
-  const nextNode = nextView ? <AnimeNextEpisode view={nextView} fallback={tmdbNextNode} /> : tmdbNextNode;
+  const tvmazeView = show && tvmazeData ? tvmazeNextView(tvmazeData.data, show.next_episode, show.last_episode, tvmazeData.at) : null;
+  const nextNode = nextView ? (
+    <AnimeNextEpisode view={nextView} fallback={tmdbNextNode} />
+  ) : tvmazeView ? (
+    <AnimeNextEpisode view={tvmazeView} fallback={tmdbNextNode} source={tvmazeData?.data?.url ? { label: "TVmaze", url: tvmazeData.data.url } : undefined} />
+  ) : (
+    tmdbNextNode
+  );
 
   /* Seasons & episodes */
   const choiceKey = choice ? `${id}:${choice.key}` : null;
