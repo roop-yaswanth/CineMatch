@@ -826,6 +826,19 @@ export function seasonChoices(seasons: SeasonLike[], anime: Pick<AnimeShowData, 
 }
 
 /**
+ * How many seasons the picker shows, for the header's "N seasons": null
+ * when the picker lists TMDB's own seasons (the caller keeps TMDB's count).
+ * On AniList's split each AniList season counts once, however many TMDB
+ * seasons or arcs the picker cuts it into; episodes no AniList season
+ * covers count per picker entry. Specials never count.
+ */
+export function pickerSeasonCount(choices: SeasonChoice[]): number | null {
+  const regular = choices.filter((c) => c.tmdbSeason > 0);
+  if (!regular.some((c) => c.absFrom !== null)) return null;
+  return new Set(regular.map((c) => (c.entryId !== null ? `e${c.entryId}` : c.key))).size;
+}
+
+/**
  * A loaded TMDB season's episodes for one picker entry, with each one's
  * absolute index (0 for Specials) and the number to show. Some shows number
  * episodes across the whole show (season 4 = 92…130), detected from the

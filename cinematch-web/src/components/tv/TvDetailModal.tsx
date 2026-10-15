@@ -22,7 +22,7 @@ import Reveal from "@/components/ui/Reveal";
 import { TrailerOverlay, defaultTrailer, type DetailMovie } from "@/components/modals/MovieDetailModal";
 import type { TrailerVideo } from "@/app/api/tmdb-trailer/route";
 import { PersonDetailOverlay } from "@/components/modals/PersonDetailOverlay";
-import { animeFacts, choiceEpisodes, fansAlsoWatch, looksLikeAnime, matchEpisodeLinks, reconcileNext, seasonChoices, type AnimeShowData } from "@/lib/anilist-core";
+import { animeFacts, choiceEpisodes, fansAlsoWatch, looksLikeAnime, matchEpisodeLinks, pickerSeasonCount, reconcileNext, seasonChoices, type AnimeShowData } from "@/lib/anilist-core";
 import { AnimeBadges, AnimeCharacters, AnimeNextEpisode, AnimeRail } from "@/components/tv/AnimeBits";
 
 /** Episodes shown before "Show all": long anime seasons run past 100. */
@@ -455,8 +455,10 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
     const years = yearsLabel(show);
     if (years) metaBits.push(<span key="y">{years}</span>);
     if (show.original_language) metaBits.push(<span key="l">{languageLabel(show.original_language)}</span>);
-    if (show.number_of_seasons > 0) {
-      metaBits.push(<span key="s">{show.number_of_seasons} {show.number_of_seasons === 1 ? "season" : "seasons"}</span>);
+    // The picker's own count when it follows AniList's split, so the two never disagree.
+    const seasonCount = pickerSeasonCount(choices) ?? show.number_of_seasons;
+    if (seasonCount > 0) {
+      metaBits.push(<span key="s">{seasonCount} {seasonCount === 1 ? "season" : "seasons"}</span>);
     }
     const len = formatMinutes(show.episode_runtime);
     if (len) metaBits.push(<span key="r">{len} per episode</span>);
@@ -474,19 +476,19 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
     metaBits.push(<span key="y">{seed.year}</span>);
   }
 
+  // "•" only between items on the same line (see .tv-dots in globals.css).
   const metaLine = (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", color: "rgba(255,255,255,0.7)", fontSize: "13.5px", fontWeight: 500 }}>
-      {show?.certification && (
-        <span style={{ padding: "1px 6px", borderRadius: "4px", border: "1px solid rgba(255,255,255,0.25)", fontSize: "11px", fontWeight: 600, color: "rgba(255,255,255,0.85)" }}>
-          {show.certification}
-        </span>
-      )}
-      {metaBits.map((b, i) => (
-        <span key={i} style={{ display: "inline-flex", gap: "8px", alignItems: "center" }}>
-          {i > 0 && <span style={{ opacity: 0.4 }} aria-hidden>•</span>}
-          {b}
-        </span>
-      ))}
+    <div className="tv-dots" style={{ color: "rgba(255,255,255,0.7)", fontSize: "13.5px", fontWeight: 500 }}>
+      <div className="tv-dots-list">
+        {show?.certification && (
+          <span data-glue="">
+            <span style={{ padding: "1px 6px", borderRadius: "4px", border: "1px solid rgba(255,255,255,0.25)", fontSize: "11px", fontWeight: 600, color: "rgba(255,255,255,0.85)" }}>
+              {show.certification}
+            </span>
+          </span>
+        )}
+        {metaBits}
+      </div>
     </div>
   );
 
@@ -520,7 +522,7 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   const genresRow = show && show.genres.length > 0 ? (
     <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
       {show.genres.map((g) => (
-        <span key={g} style={{ padding: "4px 12px", borderRadius: "999px", background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.12)", fontSize: "12px", fontWeight: 500, color: "rgba(255,255,255,0.85)" }}>
+        <span key={g} style={{ padding: isMobile ? "3px 11px" : "4px 12px", borderRadius: "999px", background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.12)", fontSize: "12px", fontWeight: 500, color: "rgba(255,255,255,0.85)" }}>
           {g}
         </span>
       ))}
@@ -530,7 +532,7 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   // Above existing content, so it slides in instead of jumping the page.
   const animeHeader = (
     <Reveal open={!!animeData}>
-      {animeData && <AnimeBadges anime={animeData} />}
+      {animeData && <AnimeBadges anime={animeData} compact={isMobile} />}
     </Reveal>
   );
 
@@ -913,14 +915,17 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
             <div ref={scrollRef} className="tv-modal-scroll">
               {isMobile ? (
                 <div className="tv-modal-body">
-                  <div style={{ display: "flex", gap: "14px", alignItems: "flex-start" }}>
-                    {posterCard("115px", 14)}
-                    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "8px", paddingRight: "28px" }}>
-                      {titleBlock}
-                      {metaLine}
-                      {genresRow}
-                      {animeHeader}
+                  {/* Poster beside title + core facts; chips get the full width below. */}
+                  <div className="tv-head-m">
+                    <div className="tv-head-m-top">
+                      {posterCard("100px", 12)}
+                      <div className="tv-head-m-info">
+                        {titleBlock}
+                        {metaLine}
+                      </div>
                     </div>
+                    {genresRow}
+                    {animeHeader}
                   </div>
                   {mainInfo}
                   {seasonsSection}
