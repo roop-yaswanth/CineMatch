@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { motion, useReducedMotion } from "framer-motion";
+import { spring } from "@/lib/motion";
 
 interface Option<T extends string> {
   id: T;
@@ -16,7 +17,7 @@ interface Props<T extends string> {
 }
 
 /** Same spring as the nav capsule indicator, so both feel like one system. */
-const PILL_SPRING = { type: "spring", stiffness: 520, damping: 40, mass: 0.9 } as const;
+const PILL_SPRING = spring.snappy;
 
 /**
  * Glass segmented control for mutually-exclusive views (exactly one is

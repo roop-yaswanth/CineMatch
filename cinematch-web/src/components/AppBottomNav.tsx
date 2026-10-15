@@ -76,12 +76,13 @@ export default function AppBottomNav() {
   // The bubble glides with a CSS transition, which the compositor runs even
   // while the next page is mounting (a JS spring froze mid-way there, so
   // Watchlist → Home looked like it stuck and then jumped). While a finger
-  // scrubs, it follows directly with no transition.
+  // scrubs, it follows directly with no transition. The easing is a sampled
+  // spring curve (globals.css --ease-spring), so it still lands like one.
   const bubbleRef = useRef<HTMLDivElement>(null);
   const moveBubble = useCallback((pos: number, animate: boolean) => {
     const el = bubbleRef.current;
     if (!el) return;
-    el.style.transition = animate ? "transform 360ms cubic-bezier(0.32, 0.72, 0, 1)" : "none";
+    el.style.transition = animate ? "transform var(--dur-spring) var(--ease-spring)" : "none";
     el.style.transform = `translate3d(${pos * 100}%, 0, 0)`;
   }, []);
 
@@ -332,7 +333,7 @@ export default function AppBottomNav() {
                   justifyContent: "center",
                   height: "22px",
                   transform: isActive ? "scale(1.06)" : "scale(1)",
-                  transition: "transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+                  transition: "transform var(--dur-spring) var(--ease-spring)",
                 }}
               >
                 <item.Icon active={isActive} size={20} />

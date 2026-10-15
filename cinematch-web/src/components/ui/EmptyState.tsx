@@ -7,6 +7,7 @@
 
 import Link from "next/link";
 import { motion } from "framer-motion";
+import { spring } from "@/lib/motion";
 
 type Tone = "neutral" | "search" | "warning" | "success";
 
@@ -62,7 +63,7 @@ export default function EmptyState({ title, description, icon, tone = "neutral",
     <motion.div
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.25, ease: "easeOut" }}
+      transition={{ ...spring.smooth, opacity: { duration: 0.25, ease: "easeOut" } }}
       style={{
         padding: "60px 24px",
         textAlign: "center",

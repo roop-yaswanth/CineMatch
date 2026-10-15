@@ -163,7 +163,7 @@ export function PosterCard({
     width: "100%",
     height: "100%",
     objectFit: "cover",
-    transition: "transform var(--dur-slow) var(--ease-spring)",
+    transition: "transform var(--dur-spring) var(--ease-spring)",
   };
 
   const gradientOverlay: React.CSSProperties = {

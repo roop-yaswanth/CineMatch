@@ -73,7 +73,7 @@ export const glassStyles = {
     WebkitBackdropFilter: 'blur(40px) saturate(1.9) brightness(1.05)',
     borderRadius: 'var(--radius-card)',
     boxShadow: '0 4px 14px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.1) inset, 0 1px 0 0 rgba(255, 255, 255, 0.14) inset',
-    transition: 'transform var(--dur-base) var(--ease-spring), box-shadow var(--dur-base) var(--ease-out), filter var(--dur-base) var(--ease-out)',
+    transition: 'transform var(--dur-spring) var(--ease-spring), box-shadow var(--dur-base) var(--ease-out), filter var(--dur-base) var(--ease-out)',
     overflow: 'hidden',
   },
   modal: {

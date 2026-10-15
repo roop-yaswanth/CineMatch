@@ -79,7 +79,7 @@ const baseStyle: React.CSSProperties = {
   cursor: "pointer",
   border: "none",
   textDecoration: "none",
-  transition: "background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out), transform var(--dur-fast) var(--ease-spring), box-shadow var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out)",
+  transition: "background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out), transform var(--dur-spring) var(--ease-spring), box-shadow var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out)",
   WebkitTapHighlightColor: "transparent",
   outline: "none",
 };

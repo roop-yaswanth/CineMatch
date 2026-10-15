@@ -6,6 +6,7 @@
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { spring } from "@/lib/motion";
 import { createPortal } from "react-dom";
 import { useMounted } from "@/lib/useMounted";
 
@@ -379,7 +380,7 @@ const PosterCard = memo(function PosterCard({
             initial={{ opacity: 0, scale: 0.92, y: 16, filter: "blur(8px)" }}
             animate={{ opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
             exit={{ opacity: 0, scale: 0.94, y: 8, transition: { duration: 0.22 } }}
-            transition={{ duration: 0.58, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ ...spring.smooth, opacity: { duration: 0.3, ease: "easeOut" }, filter: { duration: 0.4, ease: [0.16, 1, 0.3, 1] } }}
             onMouseEnter={() => {
               if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
               setIsHovered(true);
@@ -1068,7 +1069,7 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
       initial={{ opacity: 0, y: 16 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "0px 0px -40px 0px" }}
-      transition={{ duration: 0.35, delay: Math.min(index, 2) * 0.05, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ ...spring.smooth, delay: Math.min(index, 2) * 0.05, opacity: { duration: 0.35, delay: Math.min(index, 2) * 0.05, ease: "easeOut" } }}
     >
       <SectionHeader shelf={shelf} onSeeAll={openShelf} />
 
@@ -1160,7 +1161,7 @@ export function ShelfCardGridItem({
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.96 }}
-      transition={{ duration: 0.18, ease: "easeOut" }}
+      transition={{ ...spring.snappy, opacity: { duration: 0.18, ease: "easeOut" } }}
     >
       <PosterCard movie={movie} onOpen={onClick} onQuickAction={onQuickAction} />
     </motion.div>

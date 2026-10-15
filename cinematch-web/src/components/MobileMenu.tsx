@@ -8,6 +8,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { spring } from "@/lib/motion";
 import { useSession } from "@/context/SessionContext";
 import {
   IconSettings as IconPreferences,
@@ -173,7 +174,7 @@ export default function MobileMenu({
             initial={{ opacity: 0, scale: 0.95, y: -6 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: -6 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ ...spring.snappy, opacity: { duration: 0.14, ease: "easeOut" } }}
             style={{
               position: "absolute",
               top: "calc(100% + 8px)",

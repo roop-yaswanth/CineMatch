@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { spring } from "@/lib/motion";
 
 import type { CountryProviders, WatchProvider, WatchProvidersResponse } from "@/app/api/tmdb-watch-providers/route";
 import type { StreamLinksResponse } from "@/app/api/stream-links/route";
@@ -193,8 +194,11 @@ function ProviderRow({
   link,
   directLinks,
   column = false,
+  enterDelay,
 }: {
   title: string;
+  /** Set after a country change: fade/slide in after this many ms. */
+  enterDelay?: number;
   category: ProviderCategory;
   /** Render as one column of the "columns" layout (divider on the left). */
   column?: boolean;
@@ -205,13 +209,16 @@ function ProviderRow({
   directLinks?: StreamLink[];
 }) {
   if (!providers || providers.length === 0) return null;
+  const enter = enterDelay !== undefined;
   return (
     <div
-      style={
-        column
+      className={enter ? "wtw-row-in" : undefined}
+      style={{
+        ...(column
           ? { flex: "0 1 auto", minWidth: "52px", paddingLeft: "24px", borderLeft: "1px solid rgba(255,255,255,0.08)" }
-          : { marginTop: "10px" }
-      }
+          : { marginTop: "10px" }),
+        ...(enter ? { animationDelay: `${enterDelay}ms` } : null),
+      }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "8px" }}>
         <span style={{ fontSize: "10px", fontWeight: 700, color: "rgba(255,255,255,0.5)", textTransform: "uppercase", letterSpacing: "0.07em" }}>{title}</span>
@@ -243,7 +250,7 @@ function ProviderRow({
               onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.transform = "scale(1)"; }}
             >
               {logoUrl ? (
-                <img src={logoUrl} alt={p.provider_name} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+                <img src={logoUrl} alt={p.provider_name} width={44} height={44} decoding="async" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
               ) : (
                 <span style={{ fontSize: "9px", color: "rgba(255,255,255,0.7)", padding: "2px", textAlign: "center", lineHeight: 1.1 }}>{p.provider_name}</span>
               )}
@@ -324,8 +331,8 @@ const panelCardStyle: React.CSSProperties = {
   border: "1px solid rgba(255,255,255,0.10)",
   borderRadius: "14px",
   boxShadow: "inset 0 1px 0 rgba(255,255,255,0.10), 0 4px 16px rgba(0,0,0,0.18)",
-  backdropFilter: "blur(18px) saturate(1.4)",
-  WebkitBackdropFilter: "blur(18px) saturate(1.4)",
+  // No backdrop blur: the panel sits on the sheet's plain dark background,
+  // where a blur shows nothing but has to be redrawn every frame it moves.
 };
 
 export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCountry, layout = "stack" }: Props) {
@@ -346,6 +353,9 @@ export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCou
   });
   const [pickerOpen, setPickerOpen] = useState(false);
   const [countryQuery, setCountryQuery] = useState("");
+  // The rows animate in only after the user picks a country, not on the
+  // panel's own entrance (which already slides).
+  const [picked, setPicked] = useState(false);
   // Direct per-service links, tagged with the title they belong to.
   const [streamLinks, setStreamLinks] = useState<{ key: string; countries: StreamLinksByCountry } | null>(null);
   const linksKey = providersKey(tmdbId, kind);
@@ -511,54 +521,71 @@ export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCou
     </button>
   );
 
-  /* Country picker — an inline expanding section (no bottom sheet / no
-     overlay), so its search input renders inside the panel itself. */
+  /* Country picker: a popover floating under the button, so opening it never
+     moves the provider columns (it used to expand inline and push them
+     around while it animated). Springs in from the button's corner. */
+  const alignRight = layout === "stack";
   const countryPicker = (
-    <AnimatePresence initial={false}>
+    <AnimatePresence>
       {pickerOpen && (
         <motion.div
           ref={popoverRef}
           role="listbox"
-          initial={{ height: 0, opacity: 0, marginTop: 0 }}
-          animate={{ height: "auto", opacity: 1, marginTop: 12 }}
-          exit={{ height: 0, opacity: 0, marginTop: 0 }}
-          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          initial={{ opacity: 0, y: -6, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -4, scale: 0.98, transition: { duration: 0.14, ease: "easeIn" } }}
+          transition={{ ...spring.snappy, opacity: { duration: 0.16, ease: "easeOut" } }}
           style={{
-            overflow: "hidden",
-            background: "rgba(255,255,255,0.04)",
-            border: "1px solid rgba(255,255,255,0.10)",
-            borderRadius: "10px",
+            position: "absolute",
+            top: "calc(100% + 8px)",
+            ...(alignRight ? { right: 0 } : { left: 0 }),
+            zIndex: 30,
+            width: alignRight ? "min(280px, calc(100vw - 48px))" : "260px",
+            transformOrigin: alignRight ? "top right" : "top left",
+            padding: "10px",
+            background: "rgba(24,24,28,0.97)",
+            border: "1px solid rgba(255,255,255,0.12)",
+            borderRadius: "12px",
+            boxShadow: "0 18px 44px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.06)",
           }}
         >
-          <div style={{ padding: "10px" }}>
-            <CountryListContents
-              countries={filteredCountries}
-              current={country}
-              countryQuery={countryQuery}
-              setCountryQuery={setCountryQuery}
-              onPick={(c) => {
-                setCountry(c);
-                setPickerOpen(false);
-              }}
-              maxListHeight="210px"
-            />
-          </div>
+          <CountryListContents
+            countries={filteredCountries}
+            current={country}
+            countryQuery={countryQuery}
+            setCountryQuery={setCountryQuery}
+            onPick={(c) => {
+              setPicked(true);
+              setCountry(c);
+              setPickerOpen(false);
+            }}
+            maxListHeight="210px"
+          />
         </motion.div>
       )}
     </AnimatePresence>
   );
 
+  const countryControl = (
+    <div style={{ position: "relative" }}>
+      {countryButton}
+      {countryPicker}
+    </div>
+  );
+
   const rows = (column: boolean) =>
     current ? (
       <>
-        <ProviderRow column={column} title="Stream" category="flatrate" providers={current.flatrate} link={current.link} directLinks={directLinks} />
-        <ProviderRow column={column} title="Free" category="free" providers={current.free} link={current.link} directLinks={directLinks} />
-        <ProviderRow column={column} title="With Ads" category="ads" providers={current.ads} link={current.link} directLinks={directLinks} />
-        <ProviderRow column={column} title="Rent" category="rent" providers={current.rent} link={current.link} directLinks={directLinks} />
-        <ProviderRow column={column} title="Buy" category="buy" providers={current.buy} link={current.link} directLinks={directLinks} />
+        {/* Keyed by country so a new country's rows remount and spring
+            in, staggered left to right. */}
+        <ProviderRow key={`${country}-flatrate`} enterDelay={picked ? 0 : undefined} column={column} title="Stream" category="flatrate" providers={current.flatrate} link={current.link} directLinks={directLinks} />
+        <ProviderRow key={`${country}-free`} enterDelay={picked ? 35 : undefined} column={column} title="Free" category="free" providers={current.free} link={current.link} directLinks={directLinks} />
+        <ProviderRow key={`${country}-ads`} enterDelay={picked ? 70 : undefined} column={column} title="With Ads" category="ads" providers={current.ads} link={current.link} directLinks={directLinks} />
+        <ProviderRow key={`${country}-rent`} enterDelay={picked ? 105 : undefined} column={column} title="Rent" category="rent" providers={current.rent} link={current.link} directLinks={directLinks} />
+        <ProviderRow key={`${country}-buy`} enterDelay={picked ? 140 : undefined} column={column} title="Buy" category="buy" providers={current.buy} link={current.link} directLinks={directLinks} />
       </>
     ) : (
-      <div style={{ marginTop: column ? 0 : "10px", fontSize: "12px", color: "rgba(255,255,255,0.45)" }}>
+      <div key={`${country}-none`} className={picked ? "wtw-row-in" : undefined} style={{ marginTop: column ? 0 : "10px", fontSize: "12px", color: "rgba(255,255,255,0.45)" }}>
         Not listed for this country.
       </div>
     );
@@ -603,10 +630,9 @@ export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCou
     return (
       <div style={panelCardStyle}>
         <div style={{ display: "flex", alignItems: "flex-start", columnGap: "24px" }}>
-          <div style={{ flex: "0 0 auto", display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "8px", width: pickerOpen ? "260px" : undefined }}>
+          <div style={{ flex: "0 0 auto", display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "8px" }}>
             <span style={{ fontSize: "10px", fontWeight: 700, color: "rgba(255,255,255,0.5)", textTransform: "uppercase", letterSpacing: "0.07em" }}>Available in</span>
-            {countryButton}
-            <div style={{ width: "100%" }}>{countryPicker}</div>
+            {countryControl}
           </div>
           {rows(true)}
         </div>
@@ -620,9 +646,8 @@ export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCou
       {/* Country selector row — compact: no verbose label, just flag+name+chevron */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
         <span style={{ fontSize: "11px", color: "rgba(255,255,255,0.4)", letterSpacing: "0.02em" }}>Available in</span>
-        {countryButton}
+        {countryControl}
       </div>
-      {countryPicker}
       {rows(false)}
       {credit}
     </div>

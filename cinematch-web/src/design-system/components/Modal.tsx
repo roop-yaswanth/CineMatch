@@ -4,6 +4,7 @@ import * as React from "react";
 import { type ReactNode, type HTMLAttributes, useEffect, useRef, useCallback, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import { spring } from "@/lib/motion";
 import { glassStyles, typographyStyles } from "../utils/styles";
 import { Button } from "./Button";
 import { Flex } from "./Layout";
@@ -134,7 +135,7 @@ export function Modal({
           initial={{ opacity: 0, scale: 0.96, y: variant === "bottom-sheet" ? 40 : 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, y: variant === "bottom-sheet" ? 40 : 20 }}
-          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ ...spring.smooth, opacity: { duration: 0.2, ease: "easeOut" } }}
           style={{
             ...glassStyles.modal,
             ...sizeStyles[size],
@@ -390,7 +391,7 @@ export function Toast({ type = "default", title, message, action, duration = 400
       initial={{ opacity: 0, x: 300, y: 20 }}
       animate={{ opacity: 1, x: 0, y: 0 }}
       exit={{ opacity: 0, x: 300, y: 20 }}
-      transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ ...spring.smooth, opacity: { duration: 0.22, ease: "easeOut" } }}
       className={className}
       style={{
         display: "flex",

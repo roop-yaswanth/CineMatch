@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { spring } from "@/lib/motion";
 import { useMounted } from "@/lib/useMounted";
 
 export interface TitleMenuOption<T extends string> {
@@ -155,7 +156,7 @@ export default function TitleMenu<T extends string>({ eyebrow, options, value, o
                 initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.98 }}
-                transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+                transition={reduceMotion ? { duration: 0 } : { ...spring.snappy, opacity: { duration: 0.16, ease: "easeOut" } }}
               >
                 {options.map((o, i) => {
                   const selected = o.id === value;

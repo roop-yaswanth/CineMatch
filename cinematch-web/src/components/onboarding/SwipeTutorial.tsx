@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { spring } from "@/lib/motion";
 
 const SWIPE_STEPS = [
   {
@@ -466,7 +467,7 @@ export default function MobileSwipeTutorial({ onDismiss }: { onDismiss: () => vo
               key="completed-card"
               initial={{ scale: 0.92, opacity: 0, y: 8 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
-              transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ ...spring.snappy, opacity: { duration: 0.24, ease: "easeOut" } }}
               style={{
                 width: "100%",
                 height: "100%",

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { posterUrl, languageLabel, apiSimilarMovies, apiCredits, apiImdbTitle, readHistoryCache, writeHistoryCache, apiGetHistory, type Recommendation, type CastMember, type CrewMember, type ImdbTitle, type HistoryItem } from "@/lib/api";
 import { PersonDetailOverlay } from "./PersonDetailOverlay";
 import WatchProvidersPanel, { REGION_TO_COUNTRY, fetchWatchProviders } from "@/components/WatchProvidersPanel";
+import Reveal from "@/components/ui/Reveal";
 import { pushBackHandler } from "@/lib/backStack";
 import type { TrailerVideo } from "@/app/api/tmdb-trailer/route";
 import { holdHeroTrailers, pauseHeroTrailers } from "@/lib/heroTrailerHold";
@@ -877,7 +878,9 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
         title={buttonTitle}
         style={{
           flex,
-          height: "42px",
+          minHeight: "42px",
+          padding: "0 14px",
+          whiteSpace: "nowrap",
           borderRadius: "24px",
           background: isActiveWatchlist ? "rgba(255, 255, 255, 0.18)" : "rgba(255, 255, 255, 0.08)",
           border: isActiveWatchlist ? "1.5px solid rgba(255, 255, 255, 0.38)" : "1px solid rgba(255, 255, 255, 0.12)",
@@ -890,7 +893,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
           justifyContent: "center",
           gap: "7px",
           boxShadow: isActiveWatchlist ? "0 2px 10px rgba(0, 0, 0, 0.4)" : "none",
-          transition: "background 0.15s, transform 0.1s, border-color 0.15s, box-shadow 0.15s",
+          transition: "background 0.15s, transform var(--dur-spring) var(--ease-spring), border-color 0.15s, box-shadow 0.15s",
         }}
         onPointerDown={(e) => { (e.currentTarget as HTMLElement).style.transform = "scale(0.95)"; }}
         onPointerUp={(e) => { (e.currentTarget as HTMLElement).style.transform = ""; }}
@@ -913,8 +916,10 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
     );
   };
 
+  // A size container: in a narrow rate column (desktop sheet at small window
+  // widths) the Watchlist / Skip pills stack instead of wrapping their labels.
   const rateSection = onAction ? (
-    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+    <div className="detail-rate" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
       <h4 style={{ margin: "0 0 4px 0", fontSize: "11px", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "rgba(255, 255, 255, 0.5)" }}>
         RATE THIS MOVIE
       </h4>
@@ -926,7 +931,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
         {rateCardButton("dislike", "Dislike", "#ef4444",
           <span style={{ fontSize: "20px" }}>🙁</span>)}
       </div>
-      <div style={{ display: "flex", gap: "8px" }}>
+      <div className="detail-rate-pills" style={{ display: "flex", gap: "8px" }}>
         {pillAction("watchlist", "Add to Watchlist", "Added",
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" /></svg>, 1.35)}
         {pillAction("skip", "Skip", "Skipped",
@@ -1346,28 +1351,15 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                     </button>
                   )}
 
-                  {/* Expandable Where-to-Watch Panel on Mobile */}
-                  <AnimatePresence initial={false}>
-                    {showWatchProviders && hasTmdb && (
-                      <motion.div
-                        key="mobile-watch-panel"
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: "auto" }}
-                        exit={{ opacity: 0, height: 0 }}
-                        transition={{
-                          height: { duration: 0.28, ease: [0.16, 1, 0.3, 1] },
-                          opacity: { duration: 0.22, ease: "easeOut" },
-                        }}
-                        style={{ overflow: "hidden", willChange: "height, opacity" }}
-                      >
-                        <WatchProvidersPanel
-                          tmdbId={(movie.tmdb_id ?? movie.id) as number}
-                          defaultCountry={guessedCountry}
-                          movieTitle={movie.title}
-                        />
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                  {/* Expandable Where-to-Watch Panel on Mobile (slides the
+                      sections below it; see Reveal) */}
+                  <Reveal open={showWatchProviders && hasTmdb}>
+                    <WatchProvidersPanel
+                      tmdbId={(movie.tmdb_id ?? movie.id) as number}
+                      defaultCountry={guessedCountry}
+                      movieTitle={movie.title}
+                    />
+                  </Reveal>
 
                   {/* Synopsis / Overview */}
                   {overviewNode}
@@ -1510,55 +1502,42 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                       sheet. It used to overlay the poster in its own scroll
                       box, then sat in the 290px poster column, which left
                       most of the sheet's width empty. */}
-                  <AnimatePresence initial={false}>
-                    {showWatchProviders && hasTmdb && (
-                      <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: "auto" }}
-                        exit={{ opacity: 0, height: 0 }}
-                        transition={{
-                          height: { duration: 0.28, ease: [0.16, 1, 0.3, 1] },
-                          opacity: { duration: 0.22, ease: "easeOut" },
-                        }}
-                        style={{ overflow: "hidden" }}
-                      >
-                        <div style={{ paddingTop: "4px" }}>
-                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
-                            <h4 style={{ margin: 0, fontSize: "12px", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: "#fff" }}>
-                              Where to Watch
-                            </h4>
-                            <button
-                              type="button"
-                              onClick={() => setShowWatchProviders(false)}
-                              aria-label="Close where to watch"
-                              style={{
-                                background: "rgba(255,255,255,0.1)",
-                                border: "none",
-                                color: "rgba(255,255,255,0.8)",
-                                cursor: "pointer",
-                                fontSize: "12px",
-                                fontWeight: 600,
-                                borderRadius: "50%",
-                                width: "22px",
-                                height: "22px",
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                              }}
-                            >
-                              ✕
-                            </button>
-                          </div>
-                          <WatchProvidersPanel
-                            tmdbId={(movie.tmdb_id ?? movie.id) as number}
-                            defaultCountry={guessedCountry}
-                            movieTitle={movie.title}
-                            layout="columns"
-                          />
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                  <Reveal open={showWatchProviders && hasTmdb}>
+                    <div style={{ paddingTop: "4px" }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
+                        <h4 style={{ margin: 0, fontSize: "12px", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: "#fff" }}>
+                          Where to Watch
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={() => setShowWatchProviders(false)}
+                          aria-label="Close where to watch"
+                          style={{
+                            background: "rgba(255,255,255,0.1)",
+                            border: "none",
+                            color: "rgba(255,255,255,0.8)",
+                            cursor: "pointer",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            borderRadius: "50%",
+                            width: "22px",
+                            height: "22px",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                          }}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                      <WatchProvidersPanel
+                        tmdbId={(movie.tmdb_id ?? movie.id) as number}
+                        defaultCountry={guessedCountry}
+                        movieTitle={movie.title}
+                        layout="columns"
+                      />
+                    </div>
+                  </Reveal>
 
                   {/* ── Bottom Half: FULL-WIDTH Cast & More Like This across the entire modal width ── */}
                   <div style={{ display: "flex", flexDirection: "column", gap: "24px", paddingTop: "8px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>

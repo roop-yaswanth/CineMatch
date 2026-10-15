@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
+import { spring } from "@/lib/motion";
 import { MovieCard } from "@/components/MovieCard";
 
 import dynamic from "next/dynamic";
@@ -532,7 +533,7 @@ export default function YourLikesView({ sessionId, onClose, initialFilter = "lov
               key={interactionFilter}
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ ...spring.smooth, opacity: { duration: 0.22, ease: "easeOut" } }}
               className="likes-grid"
               style={{
                 display: "grid",

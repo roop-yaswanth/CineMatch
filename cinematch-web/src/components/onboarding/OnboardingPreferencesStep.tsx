@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { spring } from "@/lib/motion";
 import { REGION_OPTIONS, AGE_GROUP_OPTIONS, type preferencesFromProfile } from "@/lib/api";
 
 type Prefs = ReturnType<typeof preferencesFromProfile>;
@@ -96,7 +97,7 @@ export default function OnboardingPreferencesStep({
                 width: i === step ? 24 : 8,
                 background: i <= step ? "var(--color-accent)" : "rgba(255,255,255,0.14)",
               }}
-              transition={{ duration: 0.3, ease }}
+              transition={{ ...spring.snappy, background: { duration: 0.3, ease } }}
               style={{ height: 8, borderRadius: 4, cursor: "pointer" }}
               onClick={() => { setDir(i > step ? 1 : -1); setStep(i); }}
             />
@@ -113,7 +114,7 @@ export default function OnboardingPreferencesStep({
             initial={{ opacity: 0, x: dir * 36 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: dir * -36 }}
-            transition={{ duration: 0.32, ease }}
+            transition={{ ...spring.smooth, opacity: { duration: 0.24, ease } }}
             style={{ width: "100%", overflowY: "auto", maxHeight: "100%", paddingBottom: 8 }}
             className="hide-scrollbar"
           >

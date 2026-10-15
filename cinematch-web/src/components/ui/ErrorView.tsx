@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
+import { spring } from "@/lib/motion";
 
 interface Props {
   /** HTTP-style status code. Drives the http.cat image and default copy. */
@@ -78,7 +79,7 @@ export default function ErrorView({ code, title, description, action, showTimer 
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, ease: "easeOut" }}
+        transition={{ ...spring.smooth, opacity: { duration: 0.3, ease: "easeOut" } }}
         style={{
           display: "flex",
           flexDirection: "column",

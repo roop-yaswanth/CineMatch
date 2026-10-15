@@ -2,6 +2,7 @@
 
 import { type ReactNode, type HTMLAttributes, useState, useCallback, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { spring } from "@/lib/motion";
 import { mergeStyles } from "../utils/styles";
 import { Button } from "./Button";
 import { Flex } from "./Layout";
@@ -212,7 +213,7 @@ export function TabPanel({ tabId, activeTab, animate = true, children, className
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -10 }}
-          transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ ...spring.snappy, opacity: { duration: 0.2, ease: "easeOut" } }}
           role="tabpanel"
           aria-labelledby={`tab-${tabId}`}
           className={className}

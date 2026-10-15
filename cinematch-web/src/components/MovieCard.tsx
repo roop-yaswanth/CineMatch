@@ -64,7 +64,7 @@ const imageStyle: React.CSSProperties = {
   width: "100%",
   height: "100%",
   objectFit: "cover",
-  transition: "transform var(--dur-slow) var(--ease-spring)",
+  transition: "transform var(--dur-spring) var(--ease-spring)",
 };
 
 // Restrained hover: a slight lift of the artwork only (the whole card used
@@ -172,7 +172,7 @@ export const MovieCard = memo(function MovieCard({
         style={{
           ...imageStyle,
           opacity: imgLoaded ? 1 : 0,
-          transition: "opacity 280ms ease, transform var(--dur-slow) var(--ease-spring)",
+          transition: "opacity 280ms ease, transform var(--dur-spring) var(--ease-spring)",
         }}
         onError={(e) => {
           setImgLoaded(true);

@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
+import { spring } from "@/lib/motion";
 
 import HeroCarousel from "@/components/dashboard/HeroCarousel";
 import { ShelfRow, type QuickAction } from "@/components/dashboard/ShelfRow";
@@ -395,7 +396,7 @@ export default function RecommendationsView({
               initial={{ opacity: 0, y: -12 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.22, ease: "easeOut" }}
+              transition={{ ...spring.snappy, opacity: { duration: 0.2, ease: "easeOut" } }}
               role="status"
               aria-live="polite"
               style={{

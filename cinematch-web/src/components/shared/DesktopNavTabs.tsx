@@ -20,9 +20,10 @@ interface Props {
 type TabKey = "dashboard" | "explore" | "watchlist" | "preferences";
 
 /** The indicator glides with a CSS transition (compositor-driven), so a
- *  heavy page mounting mid-glide can't stall it the way a JS spring did. */
-const PILL_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
-const PILL_MS = 340;
+ *  heavy page mounting mid-glide can't stall it the way a JS spring did. The
+ *  easing is still a spring: globals.css `--ease-spring` is a sampled spring
+ *  curve (src/lib/motion.ts), with a slight settle at the end. */
+const PILL_MOVE = "var(--dur-spring) var(--ease-spring)";
 
 /**
  * Where the pill was when the previous page's header unmounted (possibly
@@ -94,7 +95,7 @@ export function DesktopNavTabs({ onPreferences, onWatchlist, variant = "default"
       }
       const animate = placedRef.current && !reduce;
       pill.style.transition = animate
-        ? `transform ${PILL_MS}ms ${PILL_EASE}, width ${PILL_MS}ms ${PILL_EASE}, opacity 150ms ease`
+        ? `transform ${PILL_MOVE}, width ${PILL_MOVE}, opacity 150ms ease`
         : "none";
       pill.style.opacity = "1";
       pill.style.width = `${tab.offsetWidth}px`;

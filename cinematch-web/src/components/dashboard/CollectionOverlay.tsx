@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import { spring } from "@/lib/motion";
 
 import BackButton from "@/components/ui/BackButton";
 import { recommendationId, type Recommendation } from "@/lib/api";
@@ -125,7 +126,7 @@ export default function CollectionOverlay({ collection, onBack, onMovieClick, on
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 20 }}
-      transition={{ duration: 0.25 }}
+      transition={{ ...spring.smooth, opacity: { duration: 0.22, ease: "easeOut" } }}
       style={{
         position: "fixed",
         inset: 0,

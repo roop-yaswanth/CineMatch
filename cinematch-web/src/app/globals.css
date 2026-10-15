@@ -138,9 +138,14 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-spring-smooth: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 140ms;
   --dur-base: 220ms;
   --dur-slow: 360ms;
+  /* A real spring settles over its whole curve: pair the spring easings
+     with these durations (see src/lib/motion.ts, same springs). */
+  --dur-spring: 400ms;
+  --dur-spring-smooth: 500ms;
 
   /* ─── Blur Levels ────────────────────────────── */
   --blur-thin: 12px;
@@ -197,6 +202,52 @@
   --focus-ring: 0 0 0 2px rgba(var(--rgb-accent), 0.6);
 }
 
+/* Real springs where the browser can draw them (linear() easing): damped
+   spring curves sampled over their settle time, the same springs as
+   src/lib/motion.ts. snappy: stiffness 400, damping 30 (~2.8% overshoot);
+   smooth: 300 / 30 (~0.4%). Older browsers keep the cubic-bezier above. */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-spring: linear(0, 0.018, 0.065, 0.1319, 0.2113, 0.2972, 0.3849, 0.4711, 0.5531, 0.6292, 0.6983, 0.7599, 0.8138, 0.8602, 0.8993, 0.9318, 0.9582, 0.9792, 0.9955, 1.0078, 1.0166, 1.0225, 1.0262, 1.028, 1.0284, 1.0277, 1.0262, 1.0242, 1.0219, 1.0195, 1.017, 1.0146, 1.0123, 1.0101, 1.0082, 1.0065, 1.005, 1.0037, 1.0027, 1.0018, 1);
+    --ease-spring-smooth: linear(0, 0.0211, 0.0743, 0.1475, 0.2314, 0.3193, 0.4065, 0.4897, 0.5669, 0.637, 0.6993, 0.7539, 0.8011, 0.8413, 0.8751, 0.9031, 0.9262, 0.945, 0.96, 0.9718, 0.9811, 0.9881, 0.9935, 0.9974, 1.0001, 1.002, 1.0032, 1.0039, 1.0043, 1.0043, 1.0042, 1.0039, 1.0036, 1.0032, 1.0028, 1.0025, 1.0021, 1.0018, 1.0015, 1.0012, 1);
+  }
+}
+
+/* Detail sheet rate box: when the column is too narrow for "Add to
+   Watchlist" and "Skip" side by side, stack them full width instead of
+   wrapping the label onto two lines. */
+.detail-rate {
+  container-type: inline-size;
+}
+
+@container (max-width: 279px) {
+  .detail-rate-pills {
+    flex-direction: column;
+  }
+
+  .detail-rate-pills > * {
+    flex: none !important;
+  }
+}
+
+/* Where to watch: a new country's provider rows spring in. */
+@keyframes wtw-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.wtw-row-in {
+  animation: wtw-row-in var(--dur-spring) var(--ease-spring) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wtw-row-in {
+    animation: none;
+  }
+}
+
 /* ═══════════════════════════════════════════════════════════
    Glass tiers — canonical surfaces. The .glass-* classes below
    alias these tiers so there is one place to tune the material
@@ -242,7 +293,7 @@
   transition:
     background var(--dur-base) var(--ease-out),
     color var(--dur-base) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out),
+    transform var(--dur-spring) var(--ease-spring),
     opacity var(--dur-base) var(--ease-out);
   -webkit-tap-highlight-color: transparent;
 }
@@ -646,7 +697,7 @@ textarea,
     background-color var(--dur-base) var(--ease-out),
     border-color var(--dur-base) var(--ease-out),
     color var(--dur-base) var(--ease-out),
-    transform var(--dur-base) var(--ease-spring),
+    transform var(--dur-spring) var(--ease-spring),
     box-shadow var(--dur-base) var(--ease-out),
     opacity var(--dur-base) var(--ease-out);
 }
@@ -693,7 +744,7 @@ textarea,
     0 0 0 0.5px rgba(255, 255, 255, 0.1) inset,
     0 1px 0 0 rgba(255, 255, 255, 0.14) inset;
   transition:
-    transform var(--dur-base) var(--ease-spring),
+    transform var(--dur-spring) var(--ease-spring),
     box-shadow var(--dur-base) var(--ease-out),
     filter var(--dur-base) var(--ease-out);
   overflow: hidden;
@@ -1155,7 +1206,7 @@ textarea,
 }
 
 .poster-card {
-  transition: transform var(--dur-slow) var(--ease-spring), box-shadow var(--dur-base) var(--ease-out);
+  transition: transform var(--dur-spring) var(--ease-spring), box-shadow var(--dur-base) var(--ease-out);
 }
 
 .poster-card:hover {
@@ -1235,7 +1286,7 @@ a.poster-card-btn:focus-visible {
   transition:
     background-color var(--dur-base) var(--ease-out),
     border-color var(--dur-base) var(--ease-out),
-    transform var(--dur-base) var(--ease-spring);
+    transform var(--dur-spring) var(--ease-spring);
 }
 
 .action-btn:hover {
@@ -1613,7 +1664,7 @@ input[type="number"]::-webkit-inner-spin-button {
   opacity: 0;
   transition:
     opacity var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
+    transform var(--dur-spring) var(--ease-spring);
   color: var(--color-text-muted);
   flex-shrink: 0;
 }
@@ -2275,7 +2326,7 @@ a[role="button"]:active,
   align-items: center;
   justify-content: center;
   color: rgba(255, 255, 255, 0.5);
-  transition: transform 0.2s ease;
+  transition: transform var(--dur-spring) var(--ease-spring);
 }
 
 .desktop-account-chevron.open {
@@ -2553,7 +2604,7 @@ a[role="button"]:active,
   white-space: nowrap;
   opacity: 0;
   transform: translateY(2px);
-  transition: opacity 180ms ease, transform 180ms ease;
+  transition: opacity 180ms ease, transform var(--dur-spring) var(--ease-spring);
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
@@ -2606,7 +2657,7 @@ a[role="button"]:active,
 .shelf-card-wrap {
   width: var(--poster-w);
   flex-shrink: 0;
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform var(--dur-spring) var(--ease-spring);
 }
 
 .shelf-card-wrap:hover {
@@ -2680,7 +2731,7 @@ a[role="button"]:active,
   height: 100%;
   object-fit: cover;
   opacity: 1;
-  transition: opacity 260ms ease, transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 260ms ease, transform var(--dur-spring-smooth) var(--ease-spring-smooth);
 }
 
 .shelf-card:hover .shelf-poster-box img {
@@ -2721,7 +2772,7 @@ a[role="button"]:active,
   background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.85) 100%);
   opacity: 0;
   transform: translateY(6px);
-  transition: opacity 200ms ease, transform 200ms ease;
+  transition: opacity 200ms ease, transform var(--dur-spring) var(--ease-spring);
   pointer-events: none;
 }
 
@@ -2760,7 +2811,7 @@ a[role="button"]:active,
   color: #fff;
   font-size: 15px;
   cursor: pointer;
-  transition: background 160ms ease, border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+  transition: background 160ms ease, border-color 160ms ease, transform var(--dur-spring) var(--ease-spring), box-shadow 160ms ease;
 }
 
 .shelf-action-btn:hover {
@@ -2809,7 +2860,7 @@ a[role="button"]:active,
   align-items: center;
   gap: 6px;
   pointer-events: none;
-  transition: opacity 160ms ease, transform 160ms ease;
+  transition: opacity 160ms ease, transform var(--dur-spring) var(--ease-spring);
 }
 
 .shelf-card:has(.shelf-card-actions):hover .poster-badges-group,
@@ -2878,7 +2929,7 @@ a[role="button"]:active,
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 180ms ease, transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: opacity 180ms ease, transform var(--dur-spring) var(--ease-spring);
   z-index: 25;
 }
 
@@ -2918,7 +2969,7 @@ a[role="button"]:active,
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
-  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), background 140ms ease;
+  transition: transform var(--dur-spring) var(--ease-spring), background 140ms ease;
 }
 
 .shelf-reaction-item:hover {
@@ -2950,7 +3001,7 @@ a[role="button"]:active,
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 140ms ease, transform 140ms ease;
+  transition: opacity 140ms ease, transform var(--dur-spring) var(--ease-spring);
   z-index: 30;
 }
 
@@ -3168,7 +3219,7 @@ a[role="button"]:active,
      render only as it slid in, a hitch per card while paging. */
   background: var(--color-surface);
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4);
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;
+  transition: transform var(--dur-spring) var(--ease-spring), box-shadow 240ms ease;
 }
 
 .spotlight-card:hover,
@@ -3190,7 +3241,7 @@ a[role="button"]:active,
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 400ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform var(--dur-spring-smooth) var(--ease-spring-smooth);
 }
 
 .spotlight-fallback {
@@ -3931,7 +3982,7 @@ a[role="button"]:active,
 
 .title-menu-chevron {
   opacity: 0.7;
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform var(--dur-spring) var(--ease-spring);
 }
 
 .title-menu-chevron.is-open {
@@ -4372,7 +4423,7 @@ a[role="button"]:active,
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform var(--dur-spring) var(--ease-spring);
 }
 
 .privacy-switch.is-on {
@@ -5375,7 +5426,7 @@ a[role="button"]:active,
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 220ms ease;
+  transition: transform var(--dur-spring-smooth) var(--ease-spring-smooth);
 }
 
 .tv-similar:hover .tv-similar-poster img {
@@ -5608,7 +5659,7 @@ a[role="button"]:active,
 .ob-tile-art {
   background: rgba(255, 255, 255, 0.06);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+  transition: transform var(--dur-spring) var(--ease-spring), box-shadow 200ms ease;
 }
 
 .ob-tile-art img {
@@ -5650,7 +5701,7 @@ a[role="button"]:active,
   border: 1.5px solid rgba(255, 255, 255, 0.75);
   background: rgba(8, 9, 12, 0.45);
   color: transparent;
-  transition: background 160ms ease, color 160ms ease, transform 160ms ease;
+  transition: background 160ms ease, color 160ms ease, transform var(--dur-spring) var(--ease-spring);
 }
 
 .ob-tile.is-picked .ob-tile-art::after {

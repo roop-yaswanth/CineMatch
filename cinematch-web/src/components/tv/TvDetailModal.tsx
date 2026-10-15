@@ -17,6 +17,7 @@ import {
   type TvShowDetails,
 } from "@/lib/tv";
 import WatchProvidersPanel, { REGION_TO_COUNTRY, fetchWatchProviders } from "@/components/WatchProvidersPanel";
+import Reveal from "@/components/ui/Reveal";
 import { TrailerOverlay, defaultTrailer, type DetailMovie } from "@/components/modals/MovieDetailModal";
 import type { TrailerVideo } from "@/app/api/tmdb-trailer/route";
 import { PersonDetailOverlay } from "@/components/modals/PersonDetailOverlay";
@@ -485,20 +486,9 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   );
 
   const wherePanel = (
-    <AnimatePresence initial={false}>
-      {showWatch && show && (
-        <motion.div
-          key="tv-where"
-          initial={{ opacity: 0, height: 0 }}
-          animate={{ opacity: 1, height: "auto" }}
-          exit={{ opacity: 0, height: 0 }}
-          transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-          style={{ overflow: "hidden" }}
-        >
-          <WatchProvidersPanel tmdbId={show.id} kind="tv" defaultCountry={country} movieTitle={show.name} />
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <Reveal open={showWatch && !!show}>
+      {show && <WatchProvidersPanel tmdbId={show.id} kind="tv" defaultCountry={country} movieTitle={show.name} />}
+    </Reveal>
   );
 
   const overviewNode = show ? (
