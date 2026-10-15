@@ -16,7 +16,7 @@
  * Session & Auth management is handled on the client via SessionContext.
  */
 
-const CACHE_VERSION = "26.10.14.9";
+const CACHE_VERSION = "26.10.15.1";
 const SHELL_CACHE = `cinematch-shell-${CACHE_VERSION}`;
 const API_CACHE = `cinematch-api-${CACHE_VERSION}`;
 
