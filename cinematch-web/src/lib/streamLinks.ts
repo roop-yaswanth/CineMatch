@@ -2,10 +2,11 @@
  * Direct "watch on <service>" links for the Where-to-watch panel.
  *
  * The provider list itself still comes from TMDB (JustWatch data); TMDB only
- * gives one link per country, to its own watch page. The Streaming
- * Availability API (api.movieofthenight.com, `/api/stream-links`) supplies a
- * link per service straight to the title on that service, which we attach to
- * the matching TMDB provider icon. No match → the TMDB link, as before.
+ * gives one link per country, to its own watch page. The backend's
+ * /api/stream-links (Streaming Availability API answers stored in MongoDB,
+ * see cinematchproapi/stream_links.py) supplies a link per service straight
+ * to the title on that service, which we attach to the matching TMDB
+ * provider icon. No match → the TMDB link, as before.
  *
  * Pure functions only (no React / Next imports) so the server route and the
  * panel share them.
@@ -27,30 +28,30 @@ export type StreamLinksByCountry = Record<string, StreamLink[]>;
 const TYPES = new Set<StreamLinkType>(["subscription", "free", "rent", "buy", "addon"]);
 
 /**
- * Reduce the API's `streamingOptions` (country code → options) to the bits
- * the panel needs. Defensive about shape; only https links survive, so a bad
- * upstream value can never become a `javascript:` href.
+ * Validate the backend's answer ({country: [{service, name, type, link}]})
+ * before any of it becomes an href: only https links and known types survive.
+ * The backend already filters the same way; this keeps the browser safe even
+ * if that ever changes.
  */
-export function parseStreamingOptions(raw: unknown): StreamLinksByCountry {
+export function sanitizeStreamLinks(raw: unknown): StreamLinksByCountry {
   const out: StreamLinksByCountry = {};
   if (!raw || typeof raw !== "object") return out;
   for (const [cc, list] of Object.entries(raw as Record<string, unknown>)) {
-    if (!/^[a-z]{2}$/i.test(cc) || !Array.isArray(list)) continue;
+    if (!/^[A-Z]{2}$/.test(cc) || !Array.isArray(list)) continue;
     const links: StreamLink[] = [];
-    const seen = new Set<string>();
     for (const item of list) {
-      const o = item as { service?: { id?: unknown; name?: unknown }; type?: unknown; link?: unknown };
-      const id = typeof o?.service?.id === "string" ? o.service.id : "";
-      const type = o?.type as StreamLinkType;
-      const link = typeof o?.link === "string" ? o.link : "";
-      if (!id || !TYPES.has(type) || !/^https:\/\//i.test(link)) continue;
-      // One link per service + type (the API lists each quality separately).
-      const dedupe = `${id}:${type}`;
-      if (seen.has(dedupe)) continue;
-      seen.add(dedupe);
-      links.push({ service: id, name: typeof o.service?.name === "string" ? o.service.name : id, type, link });
+      const o = item as Partial<Record<keyof StreamLink, unknown>>;
+      if (typeof o?.service !== "string" || !o.service) continue;
+      if (!TYPES.has(o.type as StreamLinkType)) continue;
+      if (typeof o.link !== "string" || !/^https:\/\//i.test(o.link)) continue;
+      links.push({
+        service: o.service,
+        name: typeof o.name === "string" ? o.name : o.service,
+        type: o.type as StreamLinkType,
+        link: o.link,
+      });
     }
-    if (links.length > 0) out[cc.toUpperCase()] = links;
+    if (links.length > 0) out[cc] = links;
   }
   return out;
 }
