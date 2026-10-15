@@ -1209,6 +1209,20 @@ export async function apiExplore(
   return res.json();
 }
 
+/**
+ * `srcset` for a TMDB image URL: the same artwork at other widths, so the
+ * browser downloads and decodes only what the screen needs. A rail poster on
+ * a 1x laptop screen takes w185 (~0.2 MB decoded) instead of w342 (~0.7 MB);
+ * retina screens still get the sharp one. Non-TMDB URLs (placeholders) →
+ * undefined, and the plain `src` is used.
+ */
+export function tmdbSrcSet(url: string | null | undefined, widths: number[]): string | undefined {
+  if (!url) return undefined;
+  const m = url.match(/^(https:\/\/image\.tmdb\.org\/t\/p\/)w\d+(\/.+)$/);
+  if (!m) return undefined;
+  return widths.map((w) => `${m[1]}w${w}${m[2]} ${w}w`).join(", ");
+}
+
 export function posterUrl(path: string | null | undefined, size = "w500"): string {
   if (!path) return "/poster_placeholder.svg";
   if (path.startsWith("http")) return path;

@@ -5,7 +5,7 @@ import { motion, AnimatePresence, type Transition } from "framer-motion";
 import { usePoster } from "@/lib/usePoster";
 import { useInViewOnce } from "@/lib/useInView";
 import { emojiBurst } from "@/lib/emojiBurst";
-import { recommendationId, type Movie, type Recommendation, type ExploreMovie } from "@/lib/api";
+import { recommendationId, tmdbSrcSet, type Movie, type Recommendation, type ExploreMovie } from "@/lib/api";
 import { StatusBadge, PosterInfo, CardCaption } from "./MovieCard.parts";
 export type QuickAction = "dislike" | "like" | "love" | "watchlist";
 export type ActionType = QuickAction;
@@ -160,6 +160,10 @@ export const MovieCard = memo(function MovieCard({
       <img
         src={poster}
         alt={movie.title}
+        // Grid cards are ~110-240 CSS px; the onboarding card (overlay) is
+        // large. The browser picks the smallest rendition that stays sharp.
+        srcSet={tmdbSrcSet(poster, [185, 342, 500])}
+        sizes={overlay ? "(max-width: 640px) 86vw, 420px" : "(max-width: 640px) 34vw, 240px"}
         width={compact ? 342 : 500}
         height={compact ? 513 : 750}
         loading={priority ? "eager" : "lazy"}
@@ -174,6 +178,7 @@ export const MovieCard = memo(function MovieCard({
           setImgLoaded(true);
           const target = e.currentTarget;
           if (!target.src.endsWith("/poster_placeholder.svg")) {
+            target.removeAttribute("srcset"); // srcset would win over src
             target.src = "/poster_placeholder.svg";
           }
         }}

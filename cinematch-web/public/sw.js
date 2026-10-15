@@ -2,7 +2,11 @@
  * CineMatch Service Worker — PWA Caching Strategy
  *
  * Strategies:
- *  - TMDB Poster Images: Stale-while-revalidate (long-lived cache)
+ *  - TMDB images: not handled here at all. <img> loads them cross-origin
+ *    without CORS, so the worker only ever saw opaque responses it could not
+ *    cache, while every poster still paid for a Cache Storage lookup and a
+ *    background re-download. TMDB sends max-age≈1 year, so the browser's
+ *    HTTP cache keeps them better and for free.
  *  - Public API Calls (CACHEABLE_API): Network-first with short-lived cache fallback.
  *    Personal endpoints (history, account export, auth, ...) are never cached.
  *  - Next.js RSC Requests (_rsc query or RSC header): Network-only (never cached)
@@ -12,9 +16,8 @@
  * Session & Auth management is handled on the client via SessionContext.
  */
 
-const CACHE_VERSION = "26.10.14.8";
+const CACHE_VERSION = "26.10.14.9";
 const SHELL_CACHE = `cinematch-shell-${CACHE_VERSION}`;
-const IMAGE_CACHE = `cinematch-images-${CACHE_VERSION}`;
 const API_CACHE = `cinematch-api-${CACHE_VERSION}`;
 
 // API paths whose answer is identical for every visitor, so keeping a copy for
@@ -60,7 +63,8 @@ self.addEventListener("install", (event) => {
 
 // ── Activate: clean old caches ──────────────────────────────────────────────
 self.addEventListener("activate", (event) => {
-  const knownCaches = [SHELL_CACHE, IMAGE_CACHE, API_CACHE];
+  // Anything else (old versions, the retired image cache) is deleted.
+  const knownCaches = [SHELL_CACHE, API_CACHE];
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
@@ -78,12 +82,6 @@ self.addEventListener("fetch", (event) => {
 
   // Only handle GET requests
   if (request.method !== "GET") return;
-
-  // TMDB poster images — stale-while-revalidate with long cache
-  if (url.hostname === "image.tmdb.org") {
-    event.respondWith(staleWhileRevalidate(request, IMAGE_CACHE, 30 * 24 * 60 * 60));
-    return;
-  }
 
   // API calls — public ones: network first, fall back to short-lived cache
   // (5 min). Everything else under /api/ goes straight to the network.
@@ -115,39 +113,6 @@ self.addEventListener("fetch", (event) => {
 });
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-
-async function staleWhileRevalidate(request, cacheName, maxAgeSeconds) {
-  const cache = await caches.open(cacheName);
-  const cached = await cache.match(request);
-
-  const fetchPromise = fetch(request)
-    .then((response) => {
-      if (response.ok) {
-        const headers = new Headers(response.headers);
-        headers.set("x-cached-at", Date.now().toString());
-        const cloned = new Response(response.clone().body, {
-          status: response.status,
-          statusText: response.statusText,
-          headers,
-        });
-        cache.put(request, cloned);
-      }
-      return response;
-    })
-    .catch(() => null);
-
-  if (cached) {
-    const cachedAt = parseInt(cached.headers.get("x-cached-at") || "0", 10);
-    const age = (Date.now() - cachedAt) / 1000;
-    if (age < maxAgeSeconds) {
-      return cached;
-    }
-    fetchPromise.catch(() => null); // fire & forget
-    return cached;
-  }
-
-  return (await fetchPromise) || new Response("Offline", { status: 503 });
-}
 
 async function networkFirstWithCache(request, cacheName, maxAgeSeconds) {
   const cache = await caches.open(cacheName);

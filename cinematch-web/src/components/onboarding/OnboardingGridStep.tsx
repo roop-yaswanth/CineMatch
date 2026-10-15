@@ -3,7 +3,7 @@
 import { memo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import MobileMenu from "@/components/MobileMenu";
-import { ONBOARDING_GRID_MIN_PICKS, recommendationId, type Movie } from "@/lib/api";
+import { ONBOARDING_GRID_MIN_PICKS, recommendationId, tmdbSrcSet, type Movie } from "@/lib/api";
 import { usePoster } from "@/lib/usePoster";
 import { useInViewOnce } from "@/lib/useInView";
 
@@ -171,6 +171,8 @@ const GridTile = memo(function GridTile({
           <img
             src={poster}
             alt=""
+            srcSet={tmdbSrcSet(poster, [185, 342])}
+            sizes="(max-width: 639px) 31vw, 160px"
             width={342}
             height={513}
             loading="lazy"
@@ -179,7 +181,10 @@ const GridTile = memo(function GridTile({
             onLoad={() => setLoaded(true)}
             onError={(e) => {
               setLoaded(true);
-              if (!e.currentTarget.src.endsWith("/poster_placeholder.svg")) e.currentTarget.src = "/poster_placeholder.svg";
+              if (!e.currentTarget.src.endsWith("/poster_placeholder.svg")) {
+                e.currentTarget.removeAttribute("srcset"); // srcset would win over src
+                e.currentTarget.src = "/poster_placeholder.svg";
+              }
             }}
           />
         )}

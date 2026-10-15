@@ -9,7 +9,7 @@ import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { createPortal } from "react-dom";
 import { useMounted } from "@/lib/useMounted";
 
-import { languageLabel, recommendationId, type Recommendation } from "@/lib/api";
+import { languageLabel, recommendationId, tmdbSrcSet, type Recommendation } from "@/lib/api";
 import { usePoster, useBackdrop, prefetchBackdrops } from "@/lib/usePoster";
 import { useInViewOnce } from "@/lib/useInView";
 import { emojiBurst } from "@/lib/emojiBurst";
@@ -255,6 +255,9 @@ const PosterCard = memo(function PosterCard({
             src={cardImage}
             alt=""
             className={landscapeFallback ? "shelf-landscape-poster" : undefined}
+            // Posters render ≤185 CSS px wide: 1x screens take w185.
+            srcSet={landscape && !landscapeFallback ? undefined : tmdbSrcSet(cardImage, [185, 342])}
+            sizes={landscape && !landscapeFallback ? undefined : "185px"}
             width={landscape && !landscapeFallback ? 780 : 342}
             height={landscape && !landscapeFallback ? 439 : 513}
             loading={priority || prefetch ? "eager" : "lazy"}
@@ -270,6 +273,7 @@ const PosterCard = memo(function PosterCard({
               setImgLoaded(true);
               const target = e.currentTarget;
               if (!target.src.endsWith("/poster_placeholder.svg")) {
+                target.removeAttribute("srcset"); // srcset would win over src
                 target.src = "/poster_placeholder.svg";
               }
             }}

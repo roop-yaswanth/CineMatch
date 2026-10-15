@@ -12,6 +12,7 @@ import { emojiBurst } from "@/lib/emojiBurst";
 import { heroPalette, paletteSourceFor, type HeroPalette } from "@/lib/heroPalette";
 import { useHeroTrailersHeld, useHeroTrailersPaused } from "@/lib/heroTrailerHold";
 import { setTrailerConsent, useTrailerConsent } from "@/lib/privacy";
+import { isLowEndDevice } from "@/lib/deviceClass";
 
 const ROTATE_MS = 8000;
 const MAX_ITEMS = 5;
@@ -36,17 +37,31 @@ function prefersSaveData(): boolean {
   return !!conn?.saveData || /(^|-)2g$/.test(conn?.effectiveType ?? "");
 }
 
-/** Responsive TMDB backdrop: w780 for phones, w1280 for tablets, up to original 4K (3840w) for desktop/retina. */
-function backdropSrcSet(src: string | null): string | undefined {
+/** Responsive TMDB backdrop: w780 for phones, w1280 for tablets, up to
+ *  original 4K (3840w) for desktop/retina. `lite` (low-end devices) stops at
+ *  w1280: a decoded 4K still is ~33 MB of memory per image, w1280 ~3.7 MB. */
+function backdropSrcSet(src: string | null, lite = false): string | undefined {
   if (!src) return undefined;
+  let w780: string, w1280: string, original: string;
   if (src.includes("/t/p/original/")) {
-    return `${src.replace("/t/p/original/", "/t/p/w780/")} 780w, ${src.replace("/t/p/original/", "/t/p/w1280/")} 1280w, ${src} 3840w`;
+    w780 = src.replace("/t/p/original/", "/t/p/w780/");
+    w1280 = src.replace("/t/p/original/", "/t/p/w1280/");
+    original = src;
+  } else if (src.includes("/t/p/w1280/")) {
+    w780 = src.replace("/t/p/w1280/", "/t/p/w780/");
+    w1280 = src;
+    original = src.replace("/t/p/w1280/", "/t/p/original/");
+  } else {
+    return undefined;
   }
-  if (src.includes("/t/p/w1280/")) {
-    return `${src.replace("/t/p/w1280/", "/t/p/w780/")} 780w, ${src} 1280w, ${src.replace("/t/p/w1280/", "/t/p/original/")} 3840w`;
-  }
-  return undefined;
+  return lite ? `${w780} 780w, ${w1280} 1280w` : `${w780} 780w, ${w1280} 1280w, ${original} 3840w`;
 }
+
+/** Hero scrolled away (or tab hidden) this long: unload every trailer player.
+ *  Each is a full YouTube page in its own process (~100-150 MB), and they
+ *  used to stay loaded for the whole visit while people browsed the rails. */
+const RELEASE_OFFSCREEN_MS = 20_000;
+const RELEASE_HIDDEN_MS = 60_000;
 
 function formatRuntime(minutes?: number | string | null): string {
   if (!minutes) return "";
@@ -148,7 +163,23 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   const trailerHeld = useHeroTrailersHeld() && isTouch;
   // Anything covering the hero (detail modal, "See all") stops its preview.
   const covered = useHeroTrailersPaused();
-  const warmTrailer = canPreview && autoAllowed && !trailerHeld;
+  // Low-end devices (≤4 GB / ≤4 cores) never preload players in the
+  // background: a preview still plays on hover / ▶, it just loads then.
+  const [lowEnd] = useState(isLowEndDevice);
+  // Away from the hero for a while: release the players (see RELEASE_*_MS).
+  // Coming back clears it at once (the effect's cleanup) and they re-warm.
+  const away = offscreen || tabHidden;
+  const [released, setReleased] = useState(false);
+  useEffect(() => {
+    if (!away) return;
+    const t = setTimeout(() => setReleased(true), tabHidden ? RELEASE_HIDDEN_MS : RELEASE_OFFSCREEN_MS);
+    return () => {
+      clearTimeout(t);
+      setReleased(false);
+    };
+  }, [away, tabHidden]);
+  const dormant = away && released;
+  const warmTrailer = canPreview && autoAllowed && !trailerHeld && !lowEnd && !dormant;
   const previewActive =
     canPreview && !trailerHeld && !covered && (manualPreview || (autoAllowed && (hoverIntent || autoIntent))) && !offscreen && !tabHidden;
 
@@ -269,38 +300,33 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   useEffect(() => {
     if (!nextBackdrop.src || rotationPaused) return;
     const img = new Image();
-    const srcSet = backdropSrcSet(nextBackdrop.src);
+    const srcSet = backdropSrcSet(nextBackdrop.src, lowEnd);
     if (srcSet) {
       img.sizes = "100vw";
       img.srcset = srcSet;
     }
     img.src = nextBackdrop.src;
-  }, [nextBackdrop.src, rotationPaused]);
+  }, [nextBackdrop.src, rotationPaused, lowEnd]);
 
   // ── Trailer pool ──
-  // One primed player per slide, kept across rotation, warmed one at a
-  // time starting with the showing slide and then the ones coming next.
-  // Phones keep two (showing + next): each player costs memory.
+  // Primed players for the showing slide and the next one only (each player
+  // is a whole YouTube page: ~100-150 MB). Rotation moves forward, so the
+  // next slide's preview still starts instantly; a slide further away loads
+  // when it comes up. Warmed one at a time, showing slide first.
   const [primedIds, setPrimedIds] = useState<ReadonlySet<number>>(() => new Set());
   const markPrimed = useCallback((id: number) => {
     setPrimedIds((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
   }, []);
   const poolIds = useMemo(() => {
-    if (!canPreview || items.length === 0) return [] as number[];
+    if (!canPreview || items.length === 0 || dormant) return [] as number[];
     const ids = items.map((m) => Number(recommendationId(m)));
     if (!warmTrailer) return previewActive ? [ids[safeIndex]] : [];
     const order = ids.map((_, k) => ids[(safeIndex + k) % ids.length]);
-    const limit = isTouch ? Math.min(2, order.length) : order.length;
+    const limit = Math.min(2, order.length);
     const out: number[] = [];
     for (let k = 0; k < limit; k++) {
       out.push(order[k]);
       if (!primedIds.has(order[k])) break; // next one waits its turn
-    }
-    // Desktop keeps every player it has already primed. Dropping them when
-    // rotation reached a cold slide meant unloading and re-downloading them
-    // a few seconds later.
-    if (!isTouch) {
-      for (const id of ids) if (primedIds.has(id) && !out.includes(id)) out.push(id);
     }
     // Render in slide order, never "showing slide first": a keyed list
     // whose order changes makes React MOVE the iframes, and a moved iframe
@@ -308,7 +334,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
     // user had unmuted, was heard) behind the slide actually showing.
     const slot = new Map(ids.map((id, k) => [id, k]));
     return out.sort((a, b) => (slot.get(a) ?? 0) - (slot.get(b) ?? 0));
-  }, [canPreview, items, warmTrailer, previewActive, safeIndex, isTouch, primedIds]);
+  }, [canPreview, items, warmTrailer, previewActive, safeIndex, primedIds, dormant]);
   const noop = useCallback(() => {}, []);
 
   const goTo = useCallback(
@@ -401,6 +427,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
       onLike={(m) => handleActionInternal(m, "like")}
       onAction={handleActionInternal}
       staticOnTouch={isTouch}
+      liteImages={lowEnd}
     />
   );
 
@@ -626,6 +653,7 @@ function HeroSlide({
   onLike,
   onAction,
   staticOnTouch,
+  liteImages,
 }: {
   movie: Recommendation;
   /** First slide is the LCP element: fetch it at high priority. */
@@ -639,6 +667,8 @@ function HeroSlide({
   onLike?: (m: Recommendation) => void;
   onAction?: (m: Recommendation, action: "dislike" | "like" | "love" | "watchlist") => void;
   staticOnTouch: boolean;
+  /** Low-end device: no 4K backdrop rendition. */
+  liteImages: boolean;
 }) {
   const tmdbId = recommendationId(movie);
   const backdrop = useBackdrop(movie.backdrop_path, tmdbId, "original");
@@ -696,7 +726,7 @@ function HeroSlide({
       >
         <img
           src={backdropUrl}
-          srcSet={hasRealBackdrop ? backdropSrcSet(backdrop.src) : undefined}
+          srcSet={hasRealBackdrop ? backdropSrcSet(backdrop.src, liteImages) : undefined}
           sizes="100vw"
           fetchPriority={priority ? "high" : undefined}
           decoding={priority ? "sync" : "async"}
