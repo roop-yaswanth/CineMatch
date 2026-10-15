@@ -4980,6 +4980,71 @@ a[role="button"]:active,
   color: rgba(255, 255, 255, 0.5);
 }
 
+/* Phone header: poster beside the title and core facts, then the chips at
+   full width (a narrow column beside the poster stacked them one per row). */
+.tv-head-m {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tv-head-m-top {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.tv-head-m-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* Clear of the close button. */
+  padding-right: 34px;
+}
+
+/* Inline list with a "•" only between items on the same line. Each item
+   carries its separator in front; the list is shifted left by one
+   separator inside a clipping box, so the separator of an item that
+   starts a line falls outside it. [data-glue] joins an item to the next
+   with a plain gap instead of a separator. */
+.tv-dots {
+  overflow: hidden;
+}
+
+.tv-dots-list {
+  --tv-dot-w: 22px;
+  --tv-dot-gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 8px;
+  margin-left: calc(-1 * var(--tv-dot-w));
+}
+
+.tv-dots-list > * {
+  display: inline-flex;
+  align-items: center;
+}
+
+.tv-dots-list > *::before {
+  content: "•";
+  content: "•" / "";
+  flex: none;
+  width: var(--tv-dot-w);
+  text-align: center;
+  color: rgba(255, 255, 255, 0.28);
+}
+
+.tv-dots-list > [data-glue] {
+  margin-right: calc(var(--tv-dot-gap) - var(--tv-dot-w));
+}
+
+.tv-dots-list > [data-glue] + *::before {
+  visibility: hidden;
+}
+
 .tv-kind-chip,
 .tv-status-chip {
   display: inline-flex;
@@ -4990,6 +5055,7 @@ a[role="button"]:active,
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .tv-kind-chip {
@@ -5516,6 +5582,28 @@ a[role="button"]:active,
   border: 1px solid rgba(255, 255, 255, 0.14);
   font-size: 11px;
   color: rgba(255, 255, 255, 0.6);
+}
+
+.tv-anime-badges-wrap[data-compact] {
+  gap: 7px;
+  padding-top: 0;
+}
+
+.tv-anime-badges-wrap[data-compact] .tv-anime-badges {
+  gap: 5px;
+}
+
+.tv-anime-badges-wrap[data-compact] .tv-anime-badge {
+  padding: 2px 9px;
+  font-size: 11px;
+}
+
+.tv-anime-tagline .tv-dots-list {
+  --tv-dot-w: 16px;
+  row-gap: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.55);
 }
 
 .tv-next-countdown {

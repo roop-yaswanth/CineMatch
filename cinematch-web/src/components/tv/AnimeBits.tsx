@@ -25,14 +25,18 @@ import type { DetailMovie } from "@/components/modals/MovieDetailModal";
 
 /* ── Badges and tags (under the genres) ───────────────────────────────── */
 
-export function AnimeBadges({ anime }: { anime: AnimeShowData }) {
+/**
+ * `compact` (phones): members and ranks share one wrapped row of smaller
+ * pills, and the tags are a single "•"-separated line instead of chips.
+ */
+export function AnimeBadges({ anime, compact = false }: { anime: AnimeShowData; compact?: boolean }) {
   const badges = [
     ...(anime.popularity ? [`${compactCount(anime.popularity)} members`] : []),
     ...anime.rankings,
   ];
   if (badges.length === 0 && anime.tags.length === 0) return null;
   return (
-    <div className="tv-anime-badges-wrap">
+    <div className="tv-anime-badges-wrap" data-compact={compact ? "" : undefined}>
       {badges.length > 0 && (
         <div className="tv-anime-badges" role="group" aria-label="On AniList">
           {badges.map((b, i) => (
@@ -42,13 +46,22 @@ export function AnimeBadges({ anime }: { anime: AnimeShowData }) {
           ))}
         </div>
       )}
-      {anime.tags.length > 0 && (
-        <div className="tv-anime-tags" role="group" aria-label="Tags">
-          {anime.tags.map((t) => (
-            <span key={t} className="tv-anime-tag">{t}</span>
-          ))}
-        </div>
-      )}
+      {anime.tags.length > 0 &&
+        (compact ? (
+          <div className="tv-dots tv-anime-tagline" role="group" aria-label="Tags">
+            <div className="tv-dots-list">
+              {anime.tags.map((t) => (
+                <span key={t}>{t}</span>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="tv-anime-tags" role="group" aria-label="Tags">
+            {anime.tags.map((t) => (
+              <span key={t} className="tv-anime-tag">{t}</span>
+            ))}
+          </div>
+        ))}
     </div>
   );
 }
