@@ -19,7 +19,6 @@ import { useSession } from "@/context/SessionContext";
 import { useAuthGuard } from "@/hooks/useAuthGuard";
 import { buildReactionsMap, type UserReactionEntry } from "@/hooks/useMovieActions";
 import {
-  apiDiscover,
   apiExplore,
   apiGenres,
   apiGetHistory,
@@ -27,7 +26,6 @@ import {
   invalidateHistoryCache,
   readHistoryCache,
   writeHistoryCache,
-  type DiscoverFilters,
   type DiscoverSort,
   type ExploreCategory,
   type ExploreMovie,
@@ -38,8 +36,6 @@ import {
 } from "@/lib/api";
 // Domain SSOT imports — SRP: definitions live in domain, pages import them.
 import { LANGUAGE_OPTIONS } from "@/domain/config/appConfig";
-import { AWARD_SHELVES, isAwardShelfId, type AwardShelfId } from "@/lib/film-extras-core";
-import { fetchAwardShelf, type AwardShelfMovie } from "@/lib/filmExtras";
 
 /** Titles per load: the first page and each "Load More" (two TMDB pages). */
 const EXPLORE_PAGE_SIZE = 40;
@@ -51,20 +47,24 @@ interface FilterState {
   language: string;
   genre: string;
   sortBy: DiscoverSort;
+  /** A YEAR_OPTIONS value ("" = any year). */
+  years: string;
 }
 type FilterAction =
   | { type: "SET_LANGUAGE"; payload: string }
   | { type: "SET_GENRE"; payload: string }
   | { type: "SET_SORT"; payload: DiscoverSort }
+  | { type: "SET_YEARS"; payload: string }
   | { type: "RESET" };
 
-const DEFAULT_FILTERS: FilterState = { language: "", genre: "", sortBy: "popularity.desc" };
+const DEFAULT_FILTERS: FilterState = { language: "", genre: "", sortBy: "popularity.desc", years: "" };
 
 function filterReducer(state: FilterState, action: FilterAction): FilterState {
   switch (action.type) {
     case "SET_LANGUAGE": return { ...state, language: action.payload };
     case "SET_GENRE":    return { ...state, genre: action.payload };
     case "SET_SORT":     return { ...state, sortBy: action.payload };
+    case "SET_YEARS":    return { ...state, years: action.payload };
     case "RESET":        return DEFAULT_FILTERS;
     default:             return state;
   }
@@ -80,32 +80,46 @@ interface CategoryDef {
 
 const CATEGORIES: CategoryDef[] = [
   { id: "trending_day", label: "Trending Today", subtitle: "What everyone's watching right now." },
-  { id: "popular", label: "Popular", subtitle: "Audience favorites this week." },
-  { id: "top_rated", label: "Top Rated", subtitle: "All-time highest rated on TMDB." },
+  { id: "popular", label: "Popular", subtitle: "Audience favorites. Sort by Highest Rated for the all-time best." },
   { id: "now_playing", label: "Now Playing", subtitle: "In theatres now." },
   { id: "upcoming", label: "Upcoming", subtitle: "Coming soon." },
 ];
 
-type TabId = ExploreCategory | "discover" | "awards";
+/**
+ * Four views. "Top Rated" is Popular sorted by Highest Rated, and what
+ * Discover added (years) is a filter on every view, so neither needs a tab.
+ */
+type TabId = Extract<ExploreCategory, "trending_day" | "popular" | "now_playing" | "upcoming">;
 
 const TAB_OPTIONS: Array<{ id: TabId; label: string }> = [
   { id: "trending_day", label: "Trending" },
   { id: "popular", label: "Popular" },
-  { id: "top_rated", label: "Top Rated" },
   { id: "now_playing", label: "Now Playing" },
   { id: "upcoming", label: "Upcoming" },
-  { id: "awards", label: "Awards" },
-  { id: "discover", label: "Discover" },
 ];
 
 // Mobile title menu: each view with its one-line description.
-const VIEW_MENU_OPTIONS: Array<{ id: TabId; label: string; description: string }> = [
-  ...CATEGORIES.map((c) => ({ id: c.id as TabId, label: c.id === "trending_day" ? "Trending" : c.label, description: c.subtitle })),
-  { id: "awards", label: "Awards", description: "Oscar, Cannes, Venice and National Film Award winners." },
-  { id: "discover", label: "Discover", description: "Filter the whole catalog by year, genre and more." },
+const VIEW_MENU_OPTIONS: Array<{ id: TabId; label: string; description: string }> = CATEGORIES.map((c) => ({
+  id: c.id as TabId,
+  label: c.id === "trending_day" ? "Trending" : c.label,
+  description: c.subtitle,
+}));
+
+/** Release-year ranges (value = "from-to"; empty side = open). */
+const YEAR_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "", label: "Any Year" },
+  { value: "2020-", label: "2020s" },
+  { value: "2010-2019", label: "2010s" },
+  { value: "2000-2009", label: "2000s" },
+  { value: "1990-1999", label: "1990s" },
+  { value: "1980-1989", label: "1980s" },
+  { value: "-1979", label: "Classics" },
 ];
 
-const AWARD_OPTIONS = (Object.keys(AWARD_SHELVES) as AwardShelfId[]).map((id) => ({ value: id, label: AWARD_SHELVES[id].label }));
+function yearRange(v: string): { from?: number; to?: number } {
+  const [from, to] = v.split("-");
+  return { from: from ? Number(from) : undefined, to: to ? Number(to) : undefined };
+}
 
 const SORT_OPTIONS: Array<{ value: DiscoverSort; label: string }> = [
   { value: "popularity.desc", label: "Most Popular" },
@@ -166,30 +180,19 @@ function ExplorePageInner() {
   const { session, isLoading, logout } = useSession();
   useAuthGuard();
 
+  // Old links: ?tab=top_rated is Popular sorted by rating, ?tab=discover is Popular.
+  const tabParam = searchParams?.get("tab") || "";
   const initialTab: TabId = (() => {
-    const t = searchParams?.get("tab") || "";
-    const known: TabId[] = ["trending_day", "popular", "top_rated", "now_playing", "upcoming", "awards", "discover"];
-    return (known as string[]).includes(t) ? (t as TabId) : "trending_day";
+    if (tabParam === "top_rated" || tabParam === "discover") return "popular";
+    const known: TabId[] = ["trending_day", "popular", "now_playing", "upcoming"];
+    return (known as string[]).includes(tabParam) ? (tabParam as TabId) : "trending_day";
   })();
   const [tab, setTabState] = useState<TabId>(initialTab);
 
-  const [award, setAwardState] = useState<AwardShelfId>(() => {
-    const a = searchParams?.get("award") ?? null;
-    return isAwardShelfId(a) ? a : "best-picture";
-  });
-
   const setTab = (next: TabId) => {
     setTabState(next);
-    const url =
-      next === "trending_day" ? "/explore"
-        : next === "awards" ? `/explore?tab=awards&award=${award}`
-          : `/explore?tab=${encodeURIComponent(next)}`;
+    const url = next === "trending_day" ? "/explore" : `/explore?tab=${encodeURIComponent(next)}`;
     window.history.replaceState(null, "", url);
-  };
-
-  const setAward = (next: AwardShelfId) => {
-    setAwardState(next);
-    window.history.replaceState(null, "", `/explore?tab=awards&award=${next}`);
   };
 
   // Horizontal rows on phones: fade whichever edge has more to scroll.
@@ -197,8 +200,11 @@ function ExplorePageInner() {
   const filterScrollRef = useEdgeFade();
 
   // Filter state consolidated into one reducer (SRP: one state unit, one reducer to change)
-  const [filters, dispatchFilter] = useReducer(filterReducer, DEFAULT_FILTERS);
-  const { language: selectedLanguage, genre: selectedGenre, sortBy: sortByFilter } = filters;
+  const [filters, dispatchFilter] = useReducer(
+    filterReducer,
+    tabParam === "top_rated" ? { ...DEFAULT_FILTERS, sortBy: "vote_average.desc" as DiscoverSort } : DEFAULT_FILTERS
+  );
+  const { language: selectedLanguage, genre: selectedGenre, sortBy: sortByFilter, years: selectedYears } = filters;
   const [genresList, setGenresList] = useState<TmdbGenre[]>([]);
 
   useEffect(() => {
@@ -217,7 +223,6 @@ function ExplorePageInner() {
 
   // Load paginated grid for a specific category
   useEffect(() => {
-    if (tab === "discover" || tab === "awards") return;
     let cancelled = false;
     /* eslint-disable react-hooks/set-state-in-effect */
     setGrid([]);
@@ -231,7 +236,7 @@ function ExplorePageInner() {
     const genre = selectedGenre || undefined;
     const sort = sortByFilter !== "popularity.desc" ? sortByFilter : undefined;
 
-    apiExplore(tab, 1, region, lang, genre, sort, EXPLORE_PAGE_SIZE)
+    apiExplore(tab, 1, region, lang, genre, sort, EXPLORE_PAGE_SIZE, yearRange(selectedYears))
       .then((r) => {
         if (cancelled) return;
         const fresh = r.results.filter((m) => {
@@ -246,17 +251,17 @@ function ExplorePageInner() {
       .catch(() => { })
       .finally(() => { if (!cancelled) setGridLoading(false); });
     return () => { cancelled = true; };
-  }, [tab, region, selectedLanguage, selectedGenre, sortByFilter]);
+  }, [tab, region, selectedLanguage, selectedGenre, sortByFilter, selectedYears]);
 
   const loadMore = useCallback(async () => {
-    if (tab === "discover" || tab === "awards" || gridLoading || gridPage >= gridTotalPages) return;
+    if (gridLoading || gridPage >= gridTotalPages) return;
     setGridLoading(true);
     const lang = selectedLanguage || undefined;
     const genre = selectedGenre || undefined;
     const sort = sortByFilter !== "popularity.desc" ? sortByFilter : undefined;
 
     try {
-      const next = await apiExplore(tab, gridPage + 1, region, lang, genre, sort, EXPLORE_PAGE_SIZE);
+      const next = await apiExplore(tab, gridPage + 1, region, lang, genre, sort, EXPLORE_PAGE_SIZE, yearRange(selectedYears));
       const fresh = next.results.filter((m) => {
         if (seenIds.current.has(m.tmdb_id)) return false;
         seenIds.current.add(m.tmdb_id);
@@ -267,7 +272,7 @@ function ExplorePageInner() {
       setGridTotalPages(next.total_pages);
     } catch { /* ignore */ }
     finally { setGridLoading(false); }
-  }, [tab, gridPage, gridTotalPages, gridLoading, region, selectedLanguage, selectedGenre, sortByFilter]);
+  }, [tab, gridPage, gridTotalPages, gridLoading, region, selectedLanguage, selectedGenre, sortByFilter, selectedYears]);
 
   const [userReactions, setUserReactions] = useState<Record<number, UserReactionEntry>>(() => {
     if (!session?.session_id) return {};
@@ -332,8 +337,6 @@ function ExplorePageInner() {
     return <div style={{ minHeight: "100dvh", background: "var(--color-bg)" }} />;
   }
 
-  const isDiscover = tab === "discover";
-  const isAwards = tab === "awards";
 
   return (
     <div style={{ minHeight: "100dvh", background: "var(--color-bg)", display: "flex", flexDirection: "column" }}>
@@ -372,21 +375,8 @@ function ExplorePageInner() {
           />
         </div>
 
-        {/* Awards: which award's winners */}
-        {isAwards && (
-          <div className="explore-filter-row" style={{ display: "flex", alignItems: "center", gap: "8px", padding: "0 var(--s-header-x) 12px" }}>
-            <FilterPill
-              value={award}
-              onChange={(v) => isAwardShelfId(v) && setAward(v)}
-              options={AWARD_OPTIONS}
-              active
-              ariaLabel="Award"
-            />
-          </div>
-        )}
-
-        {/* Global Explore Filters — only shown for standard Category tabs */}
-        {!isDiscover && !isAwards && (
+        {/* Filters: the same row on every view */}
+        {(
           <div
             ref={filterScrollRef}
             className="explore-filter-row edge-fade"
@@ -427,27 +417,20 @@ function ExplorePageInner() {
               ariaLabel="Sort by"
             />
 
+            {/* Release years (what the old Discover tab added) */}
+            <FilterPill
+              value={selectedYears}
+              onChange={(v) => dispatchFilter({ type: "SET_YEARS", payload: v })}
+              options={YEAR_OPTIONS}
+              ariaLabel="Release years"
+            />
+
           </div>
         )}
       </div>
 
       {/* Content */}
       <div className="app-container explore-content-container" style={{ flex: 1, width: "100%", padding: "32px 24px var(--s-bottom-clearance)" }}>
-        {isAwards ? (
-          <Awards
-            award={award}
-            userReactions={userReactions}
-            onSelect={(m) => setActive(toDetailMovie(m))}
-            onQuickAction={handleQuickAction}
-          />
-        ) : isDiscover ? (
-          <Discover
-            region={region}
-            userReactions={userReactions}
-            onSelect={(m) => setActive(toDetailMovie(m))}
-            onQuickAction={handleQuickAction}
-          />
-        ) : (
           <Grid
             movies={grid}
             loading={gridLoading}
@@ -458,7 +441,6 @@ function ExplorePageInner() {
             onQuickAction={handleQuickAction}
             categoryId={tab}
           />
-        )}
       </div>
 
       <MovieDetailModal
@@ -547,395 +529,5 @@ function Grid({
         </>
       )}
     </div>
-  );
-}
-
-/* ─── Awards ─── */
-/**
- * Every winner of one award, newest first (Wikidata via /api/film/awards,
- * with TMDB artwork). Display only: the list is the award's, not ours, so
- * it is never re-ranked by any rating.
- */
-function Awards({
-  award,
-  userReactions = {},
-  onSelect,
-  onQuickAction,
-}: {
-  award: AwardShelfId;
-  userReactions?: Record<number, UserReactionEntry>;
-  onSelect: (m: ExploreMovie) => void;
-  onQuickAction?: (movie: MovieLike, action: "love" | "like" | "dislike" | "watchlist") => void;
-}) {
-  const [state, setState] = useState<{ award: AwardShelfId; movies: AwardShelfMovie[] | null; failed: boolean } | null>(null);
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    let cancelled = false;
-    fetchAwardShelf(award)
-      .then((movies) => { if (!cancelled) setState({ award, movies, failed: false }); })
-      .catch(() => { if (!cancelled) setState({ award, movies: null, failed: true }); });
-    return () => { cancelled = true; };
-  }, [award, retry]);
-  const current = state?.award === award ? state : null;
-  const shelf = AWARD_SHELVES[award];
-
-  return (
-    <div>
-      <div className="explore-section-head" style={{ marginBottom: "24px" }}>
-        <h2 className="h-section" style={{ fontSize: "20px", fontWeight: 700 }}>{shelf.label}</h2>
-        <p className="t-meta" style={{ margin: "4px 0 0" }}>
-          {shelf.subtitle} Winner lists from Wikidata.
-        </p>
-      </div>
-      {!current ? (
-        <SkeletonGrid count={12} />
-      ) : current.failed ? (
-        <div style={{ textAlign: "center" }}>
-          <EmptyState title="Couldn't load the winners" description="The awards list is busy right now." />
-          <button className="btn btn-secondary" style={{ marginTop: "16px" }} onClick={() => { setState(null); setRetry((n) => n + 1); }}>
-            Try again
-          </button>
-        </div>
-      ) : (current.movies ?? []).length === 0 ? (
-        <EmptyState title="No winners found" description="Try another award." />
-      ) : (
-        <div className="explore-grid">
-          {(current.movies ?? []).map((m) => (
-            <div key={m.tmdb_id} style={{ cursor: "pointer" }} onClick={() => onSelect(m)}>
-              <MovieCard
-                movie={m}
-                userRating={userReactions[m.tmdb_id]?.rating}
-                isWatchlist={userReactions[m.tmdb_id]?.watchlist}
-                onQuickAction={onQuickAction}
-              />
-              {m.award_year && <div className="explore-award-year">Won {m.award_year}</div>}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ─── Discover ─── */
-const CURRENT_YEAR = new Date().getFullYear();
-
-function Discover({
-  region,
-  userReactions = {},
-  onSelect,
-  onQuickAction,
-}: {
-  region?: string;
-  userReactions?: Record<number, UserReactionEntry>;
-  onSelect: (m: ExploreMovie) => void;
-  onQuickAction?: (movie: MovieLike, action: "love" | "like" | "dislike" | "watchlist") => void;
-}) {
-  const [genres, setGenres] = useState<TmdbGenre[]>([]);
-  const [filters, setFilters] = useState<DiscoverFilters>({
-    sort_by: "popularity.desc",
-    with_genres: [],
-    region,
-  });
-
-  const [results, setResults] = useState<ExploreMovie[]>([]);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(false);
-  const seen = useRef<Set<number>>(new Set());
-
-  useEffect(() => {
-    apiGenres().then(setGenres).catch(() => { });
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    /* eslint-disable react-hooks/set-state-in-effect */
-    setResults([]);
-    setPage(1);
-    setTotalPages(1);
-    /* eslint-enable react-hooks/set-state-in-effect */
-    seen.current = new Set();
-    setLoading(true);
-    apiDiscover({ ...filters, page: 1, per_page: EXPLORE_PAGE_SIZE })
-      .then((r) => {
-        if (cancelled) return;
-        const fresh = r.results.filter((m) => {
-          if (seen.current.has(m.tmdb_id)) return false;
-          seen.current.add(m.tmdb_id);
-          return true;
-        });
-        setResults(fresh);
-        setPage(r.page);
-        setTotalPages(r.total_pages);
-      })
-      .catch(() => { })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [filters]);
-
-  const loadMore = useCallback(async () => {
-    if (loading || page >= totalPages) return;
-    setLoading(true);
-    try {
-      const next = await apiDiscover({ ...filters, page: page + 1, per_page: EXPLORE_PAGE_SIZE });
-      const fresh = next.results.filter((m) => {
-        if (seen.current.has(m.tmdb_id)) return false;
-        seen.current.add(m.tmdb_id);
-        return true;
-      });
-      setResults((p) => [...p, ...fresh]);
-      setPage(next.page);
-      setTotalPages(next.total_pages);
-    } catch { /* ignore */ }
-    finally { setLoading(false); }
-  }, [filters, page, totalPages, loading]);
-
-  const toggleGenre = (id: number) => {
-    setFilters((f) => {
-      const cur = f.with_genres || [];
-      const next = cur.includes(id) ? cur.filter((g) => g !== id) : [...cur, id];
-      return { ...f, with_genres: next };
-    });
-  };
-
-  const reset = () => setFilters({ sort_by: "popularity.desc", with_genres: [], region });
-
-  const hasFilters = Boolean(
-    filters.with_original_language ||
-    (filters.with_genres && filters.with_genres.length > 0) ||
-    filters.sort_by !== "popularity.desc" ||
-    filters.year_from ||
-    filters.year_to
-  );
-
-  return (
-    <div>
-      {/* ── Discover Filter Panel ── */}
-      <div
-        className="glass-card"
-        style={{
-          padding: "20px",
-          marginBottom: "24px",
-        }}
-      >
-        {/* Top row: dropdowns */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))",
-            gap: "12px",
-            marginBottom: "16px",
-          }}
-        >
-          <FilterField label="Sort by">
-            <FilterPill
-              value={filters.sort_by || "popularity.desc"}
-              onChange={(v) => setFilters((f) => ({ ...f, sort_by: v as DiscoverSort }))}
-              active={filters.sort_by !== "popularity.desc"}
-              options={SORT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-              ariaLabel="Sort by"
-            />
-          </FilterField>
-
-          <FilterField label="Language">
-            <FilterPill
-              value={filters.with_original_language || ""}
-              onChange={(v) => setFilters((f) => ({ ...f, with_original_language: v || undefined }))}
-              ariaLabel="Language"
-              options={[
-                { value: "", label: "Any Language" },
-                ...LANGUAGE_OPTIONS.filter((o) => o.value !== "all"),
-              ]}
-            />
-          </FilterField>
-
-          <FilterField label="Year from">
-            <NumberInput
-              value={filters.year_from}
-              min={1900}
-              max={CURRENT_YEAR + 5}
-              placeholder="Any"
-              onChange={(v) => setFilters((f) => ({ ...f, year_from: v }))}
-            />
-          </FilterField>
-
-          <FilterField label="Year to">
-            <NumberInput
-              value={filters.year_to}
-              min={1900}
-              max={CURRENT_YEAR + 5}
-              placeholder="Any"
-              onChange={(v) => setFilters((f) => ({ ...f, year_to: v }))}
-            />
-          </FilterField>
-        </div>
-
-        {/* Genre chips */}
-        <div>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px" }}>
-            <span className="h-eyebrow">
-              Genres
-            </span>
-            {Boolean(filters.with_genres?.length) && (
-              <span style={{ fontSize: "11px", color: "var(--color-accent-strong)", fontWeight: 500 }}>
-                {filters.with_genres!.length} selected
-              </span>
-            )}
-          </div>
-
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-            {genres.map((g) => {
-              const isActive = (filters.with_genres || []).includes(g.id);
-              return (
-                <button
-                  key={g.id}
-                  onClick={() => toggleGenre(g.id)}
-                  style={{
-                    padding: "6px 13px",
-                    borderRadius: "var(--radius-pill)",
-                    border: isActive
-                      ? "1px solid rgba(255, 255, 255, 0.35)"
-                      : "1px solid var(--hairline)",
-                    background: isActive
-                      ? "rgba(255, 255, 255, 0.16)"
-                      : "var(--glass-chrome)",
-                    color: isActive ? "#ffffff" : "var(--color-text-muted)",
-                    fontSize: "12px",
-                    fontWeight: isActive ? 600 : 500,
-                    cursor: "pointer",
-                    boxShadow: isActive ? "0 1px 0 0 rgba(255, 255, 255, 0.15) inset, 0 2px 8px rgba(0, 0, 0, 0.25)" : "none",
-                    transition: "all var(--dur-base) var(--ease-out)",
-                  }}
-                >
-                  {g.name}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Reset */}
-        {hasFilters && (
-          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "12px" }}>
-            <button
-              onClick={reset}
-              style={{
-                background: "rgba(var(--rgb-dislike), 0.10)",
-                border: "1px solid rgba(var(--rgb-dislike), 0.28)",
-                color: "var(--color-danger)",
-                borderRadius: "20px",
-                padding: "5px 14px",
-                fontSize: "12px",
-                fontWeight: 500,
-                cursor: "pointer",
-                transition: "all 0.15s ease",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "4px",
-              }}
-            >
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-              </svg>
-              Reset filters
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* ── Results Grid ── */}
-      {results.length === 0 && !loading ? (
-        <EmptyState title="No matching movies" description="Try broadening your Discover filters." />
-      ) : (
-        <>
-          <div className="explore-grid">
-            {results.map((m) => (
-              <div key={m.tmdb_id} style={{ cursor: "pointer" }} onClick={() => onSelect(m)}>
-                <MovieCard
-                  movie={m}
-                  userRating={userReactions[m.tmdb_id]?.rating}
-                  isWatchlist={userReactions[m.tmdb_id]?.watchlist}
-                  onQuickAction={onQuickAction}
-                />
-              </div>
-            ))}
-          </div>
-
-          {loading && (
-            <div style={{ marginTop: "20px" }}>
-              <SkeletonGrid count={8} />
-            </div>
-          )}
-
-          {page < totalPages && !loading && (
-            <div style={{ textAlign: "center", marginTop: "32px" }}>
-              <button
-                onClick={loadMore}
-                className="btn btn-secondary"
-              >
-                Load More
-              </button>
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
-/* ─── Shared sub-components ─── */
-
-function FilterField({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
-      <label className="h-eyebrow">
-        {label}
-      </label>
-      {children}
-    </div>
-  );
-}
-
-function NumberInput({
-  value,
-  min,
-  max,
-  placeholder,
-  onChange,
-}: {
-  value?: number;
-  min: number;
-  max: number;
-  placeholder: string;
-  onChange: (v?: number) => void;
-}) {
-  return (
-    <input
-      type="number"
-      min={min}
-      max={max}
-      value={value ?? ""}
-      placeholder={placeholder}
-      onChange={(e) => {
-        const v = parseInt(e.target.value, 10);
-        onChange(Number.isNaN(v) ? undefined : v);
-      }}
-      style={{
-        appearance: "none",
-        WebkitAppearance: "none",
-        background: "var(--glass-chrome)",
-        border: "1px solid var(--hairline)",
-        borderRadius: "var(--radius-pill)",
-        color: "var(--color-text-secondary)",
-        padding: "7px 14px",
-        fontSize: "16px",
-        fontWeight: 500,
-        outline: "none",
-        width: "100%",
-        boxSizing: "border-box",
-        transition: "all var(--dur-base) var(--ease-out)",
-      }}
-    />
   );
 }

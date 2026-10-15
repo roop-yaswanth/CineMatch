@@ -7,6 +7,9 @@ import { useInViewOnce } from "@/lib/useInView";
 import { emojiBurst } from "@/lib/emojiBurst";
 import { recommendationId, tmdbSrcSet, type Movie, type Recommendation, type ExploreMovie } from "@/lib/api";
 import { StatusBadge, PosterInfo, CardCaption } from "./MovieCard.parts";
+import { AwardPill } from "@/design-system/components/Score";
+import { useAward } from "@/lib/awards";
+import { useImdbRating } from "@/lib/imdbRatings";
 export type QuickAction = "dislike" | "like" | "love" | "watchlist";
 export type ActionType = QuickAction;
 
@@ -109,10 +112,11 @@ export const MovieCard = memo(function MovieCard({
   const nearViewport = useInViewOnce(cardRef, "400px");
   const poster = usePoster(movie.poster_path, recommendationId(movie), posterSize, movie.original_language, priority || nearViewport);
 
-  const imdb = ("imdb_rating" in movie && movie.imdb_rating)
-    ? (movie.imdb_rating as number).toFixed(1)
-    : null;
-  const tmdbRating = movie.vote_average ? movie.vote_average.toFixed(1) : null;
+  // IMDb only (looked up once the card nears the viewport when the card's
+  // data has none); a TMDB average is never shown in its place.
+  const tmdbId = recommendationId(movie);
+  const imdb = useImdbRating(tmdbId, "imdb_rating" in movie ? (movie.imdb_rating as number | undefined) : undefined, priority || nearViewport);
+  const award = useAward(tmdbId);
 
   const [imgLoaded, setImgLoaded] = useState(false);
 
@@ -186,6 +190,7 @@ export const MovieCard = memo(function MovieCard({
       {/* Overlay (onboarding) cards keep their status badge on the art;
           grid cards carry status and rating in the caption below instead. */}
       {overlay && <StatusBadge movie={movie} />}
+      {!overlay && award && <AwardPill award={award.award} year={award.year} />}
 
       {/* Persistent Action Badges on Poster */}
       {!overlay && (userRating || isWatchlist) && (
@@ -376,7 +381,7 @@ export const MovieCard = memo(function MovieCard({
     children: (
       <>
         {posterFrame}
-        <CardCaption movie={movie} rating={imdb || tmdbRating} />
+        <CardCaption movie={movie} rating={imdb} />
       </>
     ),
   });

@@ -1,7 +1,8 @@
 /**
  * Contract and decisions for the movie sheet's extra facts
  * (/api/film/extras, lib/film-extras-server.ts fetches):
- * - critic and audience scores from MDBList (one call per film);
+ * - Rotten Tomatoes and Letterboxd scores, budget, revenue, certification
+ *   and release dates from MDBList (one call per film);
  * - awards, box office, budget, series order and cross-site ids from
  *   Wikidata (SPARQL, keyed by the TMDB movie id, P4947);
  * - a short "About this film" blurb from Wikipedia's page summary.
@@ -14,18 +15,23 @@
 
 /* ── Contract ─────────────────────────────────────────────────────────── */
 
-export type ScoreSource = "tomatoes" | "popcorn" | "metacritic" | "letterboxd" | "trakt";
+/** The sheet shows IMDb (ours, always first), then these two. */
+export type ScoreSource = "tomatoes" | "letterboxd";
 
 export interface FilmScore {
   source: ScoreSource;
-  /** Short name on the badge. */
-  label: string;
-  /** What the badge says: "81%", "67", "4.3". */
+  /** What the badge says: "94%", "4.5". */
   value: string;
-  /** 0-100, for the badge's tone. */
-  score: number;
+  /** Tomatometer ≥ 60: the fresh tomato instead of the splat. */
+  fresh?: boolean;
   votes: number | null;
   url: string | null;
+}
+
+export interface FilmRelease {
+  /** ISO dates ("2026-07-29"). */
+  theatrical: string | null;
+  digital: string | null;
 }
 
 export interface FilmAwardGroup {
@@ -50,7 +56,8 @@ export interface FilmSeriesEntry {
   overview: string | null;
 }
 
-export type FilmLinkSite = "wikipedia" | "letterboxd" | "metacritic" | "rottentomatoes" | "trakt";
+/** Where each score badge links when MDBList has no page for it. */
+export type FilmLinkSite = "wikipedia" | "letterboxd" | "rottentomatoes";
 
 export interface FilmLink {
   site: FilmLinkSite;
@@ -70,6 +77,10 @@ export interface FilmExtras {
   awards: { groups: FilmAwardGroup[]; otherCount: number } | null;
   boxOffice: FilmMoney | null;
   budget: FilmMoney | null;
+  release: FilmRelease | null;
+  /** Fallbacks for the meta line when TMDB has none. */
+  runtime: number | null;
+  certification: string | null;
   /** `order`: the series' own numbering (Wikidata ordinals) or release dates. */
   series: { name: string; order: "series" | "release"; entries: FilmSeriesEntry[] } | null;
   links: FilmLink[];
@@ -86,9 +97,46 @@ export function hasAnyExtras(e: FilmExtras): boolean {
     !!e.awards ||
     !!e.boxOffice ||
     !!e.budget ||
+    !!e.release ||
     !!e.series ||
     e.links.length > 0
   );
+}
+
+/** Which half of the extras a request asks for (see /api/film/extras). */
+export type ExtrasPart = "scores" | "facts";
+
+export function emptyExtras(): FilmExtras {
+  return { scores: [], about: null, awards: null, boxOffice: null, budget: null, release: null, runtime: null, certification: null, series: null, links: [] };
+}
+
+/**
+ * The sheet's view of both halves: MDBList's part (`scores`: scores,
+ * money, release, runtime, certification) lands first, Wikidata's and
+ * Wikipedia's (`facts`) when they answer. MDBList's money wins; a score
+ * without its own link takes Wikidata's link to the same site.
+ */
+export function mergeExtras(scores: FilmExtras | null, facts: FilmExtras | null): FilmExtras | null {
+  if (!scores && !facts) return null;
+  const a = scores ?? emptyExtras();
+  const b = facts ?? emptyExtras();
+  const merged: FilmExtras = {
+    scores: a.scores.map((sc) => {
+      if (sc.url) return sc;
+      const site: FilmLinkSite = sc.source === "tomatoes" ? "rottentomatoes" : "letterboxd";
+      return { ...sc, url: b.links.find((l) => l.site === site)?.url ?? null };
+    }),
+    about: b.about,
+    awards: b.awards,
+    boxOffice: a.boxOffice ?? b.boxOffice,
+    budget: a.budget ?? b.budget,
+    release: a.release,
+    runtime: a.runtime,
+    certification: a.certification,
+    series: b.series,
+    links: b.links,
+  };
+  return hasAnyExtras(merged) ? merged : null;
 }
 
 /* ── MDBList scores ───────────────────────────────────────────────────── */
@@ -104,6 +152,12 @@ export interface RawMdbRating {
 export interface RawMdbMovie {
   ids?: { tmdb?: unknown; imdb?: unknown; trakt?: unknown };
   ratings?: unknown;
+  released?: unknown;
+  released_digital?: unknown;
+  runtime?: unknown;
+  budget?: unknown;
+  revenue?: unknown;
+  certification?: unknown;
 }
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -116,51 +170,58 @@ function siteUrl(base: string, path: string | null, prefix = ""): string | null 
   return `${base}${prefix}${clean}`;
 }
 
-const SCORE_ORDER: ScoreSource[] = ["tomatoes", "popcorn", "metacritic", "letterboxd", "trakt"];
+const isoDate = (v: unknown): string | null => {
+  const d = str(v);
+  return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
+};
+
+export interface MdbFacts {
+  scores: FilmScore[];
+  budget: FilmMoney | null;
+  revenue: FilmMoney | null;
+  release: FilmRelease | null;
+  runtime: number | null;
+  certification: string | null;
+}
 
 /**
- * The badges for one film, in a fixed order. IMDb is left out on purpose:
- * the sheet already shows our own IMDb rating. A source needs a real value
- * and at least a handful of votes (a 100% from 3 critics is noise).
+ * Everything the sheet takes from one MDBList answer. Scores: Rotten
+ * Tomatoes' Tomatometer and Letterboxd only, each with real votes behind it
+ * (a 100% from 3 critics is noise). Money is TMDB's, in US dollars.
  */
-export function readMdbScores(raw: RawMdbMovie | null, tmdbId: number): FilmScore[] {
-  if (!raw || !Array.isArray(raw.ratings)) return [];
+export function readMdbMovie(raw: RawMdbMovie | null, tmdbId: number): MdbFacts | null {
   // The answer must be about the film we asked for.
-  if (num(raw.ids?.tmdb) !== tmdbId) return [];
-  const trakt = num(raw.ids?.trakt);
-  const out: FilmScore[] = [];
-  for (const r of raw.ratings as RawMdbRating[]) {
+  if (!raw || num(raw.ids?.tmdb) !== tmdbId) return null;
+  const scores: FilmScore[] = [];
+  for (const r of Array.isArray(raw.ratings) ? (raw.ratings as RawMdbRating[]) : []) {
     const source = str(r?.source);
     const value = num(r?.value);
     const votes = num(r?.votes);
     const path = str(r?.url);
-    if (!source || value == null || value <= 0) continue;
-    switch (source) {
-      case "tomatoes":
-        if (value > 100 || (votes ?? 0) < 5) break;
-        out.push({ source, label: "Tomatometer", value: `${Math.round(value)}%`, score: value, votes, url: siteUrl("https://www.rottentomatoes.com", path) });
-        break;
-      case "popcorn":
-        if (value > 100 || (votes ?? 0) < 50) break;
-        out.push({ source, label: "Popcornmeter", value: `${Math.round(value)}%`, score: value, votes, url: siteUrl("https://www.rottentomatoes.com", path) });
-        break;
-      case "metacritic":
-        if (value > 100 || (votes ?? 0) < 4) break;
-        out.push({ source, label: "Metascore", value: String(Math.round(value)), score: value, votes, url: siteUrl("https://www.metacritic.com", path, "/movie") });
-        break;
-      case "letterboxd":
-        if (value > 5 || (votes ?? 0) < 50) break;
-        out.push({ source, label: "Letterboxd", value: value.toFixed(1), score: value * 20, votes, url: siteUrl("https://letterboxd.com", path) });
-        break;
-      case "trakt":
-        if (value > 100 || (votes ?? 0) < 50) break;
-        out.push({ source, label: "Trakt", value: `${Math.round(value)}%`, score: value, votes, url: trakt ? `https://trakt.tv/movies/${trakt}` : null });
-        break;
+    if (!source || value == null || value <= 0 || scores.some((s) => s.source === source)) continue;
+    if (source === "tomatoes" && value <= 100 && (votes ?? 0) >= 5) {
+      scores.push({ source, value: `${Math.round(value)}%`, fresh: value >= 60, votes, url: siteUrl("https://www.rottentomatoes.com", path) });
+    } else if (source === "letterboxd" && value <= 5 && (votes ?? 0) >= 50) {
+      scores.push({ source, value: value.toFixed(1), votes, url: siteUrl("https://letterboxd.com", path) });
     }
   }
-  return out
-    .filter((s, i, all) => all.findIndex((o) => o.source === s.source) === i)
-    .sort((a, b) => SCORE_ORDER.indexOf(a.source) - SCORE_ORDER.indexOf(b.source));
+  scores.sort((a, b) => (a.source === "tomatoes" ? -1 : 1) - (b.source === "tomatoes" ? -1 : 1));
+  const money = (v: unknown): FilmMoney | null => {
+    const n = num(v);
+    return n && n >= 1000 ? { amount: n, currency: "USD" } : null;
+  };
+  const theatrical = isoDate(raw.released);
+  const digital = isoDate(raw.released_digital);
+  const runtime = num(raw.runtime);
+  const cert = str(raw.certification);
+  return {
+    scores,
+    budget: money(raw.budget),
+    revenue: money(raw.revenue),
+    release: theatrical || digital ? { theatrical, digital } : null,
+    runtime: runtime && runtime > 0 && runtime < 1000 ? Math.round(runtime) : null,
+    certification: cert && /^[\w+\-/ ]{1,12}$/.test(cert) ? cert : null,
+  };
 }
 
 /* ── Wikidata ─────────────────────────────────────────────────────────── */
@@ -191,20 +252,89 @@ export function sparqlTmdbLiteral(tmdbId: number): string {
  * office/budget with their units and scope, awards won, and the series it
  * belongs to. Rows multiply across OPTIONALs, so the reader de-duplicates.
  */
+// Labels: English, else Wikidata's multilingual default ("mul"), where many
+// items (Iron Man, Q192724) now keep their only name.
 export function filmFactsQuery(tmdbId: number): string {
   const id = sparqlTmdbLiteral(tmdbId);
-  return `SELECT ?film ?enwiki ?lb ?mc ?rt ?award ?awardLabel ?series ?seriesLabel ?ord ?bo ?boUnit ?boPlace ?bu ?buUnit WHERE {
+  // Series: only real film series and franchises (P31/P279* film series
+  // Q24856 or media franchise Q196600). "Part of the series" also holds
+  // ranked lists ("BBC's 100 Greatest Films…"), which are not an order.
+  return `SELECT ?film ?filmLabel ?enwiki ?lb ?rt ?award ?awardLabel ?series ?seriesLabel ?ord ?bo ?boUnit ?boPlace ?bu ?buUnit WHERE {
   ?film wdt:P4947 ${id} .
   OPTIONAL { ?enwiki schema:about ?film ; schema:isPartOf <https://en.wikipedia.org/> . }
   OPTIONAL { ?film wdt:P6127 ?lb . }
-  OPTIONAL { ?film wdt:P1712 ?mc . }
   OPTIONAL { ?film wdt:P1258 ?rt . }
   OPTIONAL { ?film wdt:P166 ?award . }
-  OPTIONAL { ?film p:P179 ?ss . ?ss ps:P179 ?series . OPTIONAL { ?ss pq:P1545 ?ord . } }
+  OPTIONAL {
+    ?film p:P179 ?ss . ?ss ps:P179 ?series .
+    FILTER EXISTS { ?series wdt:P31/wdt:P279* ?scls . VALUES ?scls { wd:Q24856 wd:Q196600 } }
+    OPTIONAL { ?ss pq:P1545 ?ord . }
+  }
   OPTIONAL { ?film p:P2142 ?bs . ?bs psv:P2142 ?bv . ?bv wikibase:quantityAmount ?bo ; wikibase:quantityUnit ?boUnit . OPTIONAL { ?bs pq:P3005 ?boPlace . } }
   OPTIONAL { ?film p:P2130 ?us . ?us psv:P2130 ?uv . ?uv wikibase:quantityAmount ?bu ; wikibase:quantityUnit ?buUnit . }
-  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul". }
 } LIMIT 400`;
+}
+
+/** How many films with a TMDB id each candidate series holds. */
+export function seriesSizesQuery(qids: string[]): string {
+  if (qids.length === 0 || qids.some((q) => !/^Q\d{1,12}$/.test(q))) throw new Error("bad qid");
+  return `SELECT ?series (COUNT(DISTINCT ?f) AS ?n) WHERE {
+  VALUES ?series { ${qids.map((q) => `wd:${q}`).join(" ")} }
+  ?f wdt:P179 ?series ; wdt:P4947 ?t .
+} GROUP BY ?series`;
+}
+
+export function readSeriesSizes(answer: unknown): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of bindings(answer) ?? []) {
+    const q = qid(val(r, "series"));
+    const n = Number(val(r, "n"));
+    if (q && Number.isFinite(n)) out.set(q, n);
+  }
+  return out;
+}
+
+export interface SeriesCandidate {
+  qid: string;
+  name: string;
+  /** This film has an ordinal in it. */
+  ordered: boolean;
+}
+
+/** "The Dark Knight trilogy" → "dark knight"; "Spider-Man: No Way Home" → "spider man no way home". */
+function seriesCore(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/\b(the|film|films|series|trilogy|saga|franchise|original|in|collection)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * The one series to show. A film is often in several (Iron Man: Iron Man,
+ * MCU, MCU Phase One, The Infinity Saga). People mean the one named like
+ * the film, then one that numbers it, then the smallest (a trilogy over a
+ * 35-film universe). Series with one film or more than 40 are skipped.
+ */
+export function pickSeries(candidates: SeriesCandidate[], sizes: Map<string, number>, filmTitle: string | null): SeriesCandidate | null {
+  const title = filmTitle ? seriesCore(filmTitle) : "";
+  const named = (c: SeriesCandidate) => {
+    const core = seriesCore(c.name);
+    return core.length >= 3 && !!title && (title.startsWith(core) || core.startsWith(title));
+  };
+  const usable = candidates.filter((c) => {
+    const n = sizes.get(c.qid) ?? 0;
+    return n >= 2 && n <= 40;
+  });
+  usable.sort(
+    (a, b) =>
+      Number(named(b)) - Number(named(a)) ||
+      Number(b.ordered) - Number(a.ordered) ||
+      (sizes.get(a.qid) ?? 0) - (sizes.get(b.qid) ?? 0)
+  );
+  return usable[0] ?? null;
 }
 
 /** The films of one series that have a TMDB id, with their order. */
@@ -215,7 +345,7 @@ export function seriesQuery(seriesQid: string): string {
   OPTIONAL { ?ss pq:P1545 ?ord . }
   ?film wdt:P4947 ?tmdb .
   OPTIONAL { ?film wdt:P577 ?date . }
-  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul". }
 } LIMIT 200`;
 }
 
@@ -263,8 +393,10 @@ export interface FilmFacts {
   awards: FilmExtras["awards"];
   boxOffice: FilmMoney | null;
   budget: FilmMoney | null;
-  /** The series to expand, with this film's ordinal (when Wikidata has one). */
-  series: { qid: string; name: string } | null;
+  /** Wikidata's English label for the film (to name-match its series). */
+  title: string | null;
+  /** Film series this film belongs to; `pickSeries` chooses one. */
+  seriesCandidates: SeriesCandidate[];
   links: FilmLink[];
 }
 
@@ -285,11 +417,19 @@ function pickMoney(rows: Array<{ amount: number; unit: string | null; place: str
 }
 
 export function readFilmFacts(answer: unknown): FilmFacts | null {
-  const rows = bindings(answer);
-  if (!rows || rows.length === 0) return null;
-  // One TMDB id should be one item; two items claiming it is a data error.
-  const films = new Set(rows.map((r) => val(r, "film")).filter(Boolean));
-  if (films.size !== 1) return null;
+  const all = bindings(answer);
+  if (!all || all.length === 0) return null;
+  // One TMDB id should be one item. A re-release cut sometimes claims the
+  // same id ("…: The More Fun Stuff Version"): the film is then the one item
+  // with an English Wikipedia article. Anything less clear is dropped.
+  const films = [...new Set(all.map((r) => val(r, "film")).filter((f): f is string => !!f))];
+  let film = films[0];
+  if (films.length > 1) {
+    const withArticle = films.filter((f) => all.some((r) => val(r, "film") === f && val(r, "enwiki")));
+    if (withArticle.length !== 1) return null;
+    film = withArticle[0];
+  }
+  const rows = all.filter((r) => val(r, "film") === film);
 
   const enwikiUrl = rows.map((r) => val(r, "enwiki")).find((u) => !!u && u.startsWith("https://en.wikipedia.org/wiki/")) ?? null;
   const enwikiTitle = enwikiUrl ? decodeURIComponent(enwikiUrl.slice("https://en.wikipedia.org/wiki/".length)) : null;
@@ -336,26 +476,26 @@ export function readFilmFacts(answer: unknown): FilmFacts | null {
   const boxOffice = pickMoney(moneyRows("bo", "boUnit", "boPlace"));
   const budget = pickMoney(moneyRows("bu", "buUnit", null));
 
-  // A film in two series (a trilogy and a wider universe): the one that
-  // gives it an ordinal is the reading order people mean.
-  const seriesRows = rows
-    .map((r) => ({ qid: qid(val(r, "series")), name: val(r, "seriesLabel"), ord: val(r, "ord") }))
-    .filter((s): s is { qid: string; name: string; ord: string | null } => !!s.qid && !!s.name && !/^Q\d+$/.test(s.name));
-  const withOrd = seriesRows.find((s) => s.ord);
-  const pickedSeries = withOrd ?? seriesRows[0] ?? null;
-  const series = pickedSeries ? { qid: pickedSeries.qid, name: pickedSeries.name } : null;
+  const seriesCandidates: SeriesCandidate[] = [];
+  for (const r of rows) {
+    const q = qid(val(r, "series"));
+    const name = val(r, "seriesLabel");
+    if (!q || !name || /^Q\d+$/.test(name)) continue;
+    const prev = seriesCandidates.find((c) => c.qid === q);
+    if (prev) prev.ordered ||= !!val(r, "ord");
+    else seriesCandidates.push({ qid: q, name, ordered: !!val(r, "ord") });
+  }
+  const filmLabel = rows.map((r) => val(r, "filmLabel")).find((v) => !!v && !/^Q\d+$/.test(v)) ?? null;
 
   const first = (k: string) => rows.map((r) => val(r, k)).find((v) => !!v) ?? null;
   const links: FilmLink[] = [];
   if (enwikiUrl) links.push({ site: "wikipedia", label: "Wikipedia", url: enwikiUrl });
   const lb = first("lb");
   if (lb && /^[\w-]+$/.test(lb)) links.push({ site: "letterboxd", label: "Letterboxd", url: `https://letterboxd.com/film/${lb}/` });
-  const mc = first("mc");
-  if (mc && /^movie\/[\w-]+$/.test(mc)) links.push({ site: "metacritic", label: "Metacritic", url: `https://www.metacritic.com/${mc}/` });
   const rt = first("rt");
   if (rt && /^m\/[\w-]+$/.test(rt)) links.push({ site: "rottentomatoes", label: "Rotten Tomatoes", url: `https://www.rottentomatoes.com/${rt}` });
 
-  return { enwikiTitle, enwikiUrl, awards, boxOffice, budget, series, links };
+  return { enwikiTitle, enwikiUrl, awards, boxOffice, budget, title: filmLabel, seriesCandidates, links };
 }
 
 export interface SeriesFilm {
@@ -428,19 +568,25 @@ export function readWikiSummary(raw: RawWikiSummary | null, fallbackUrl: string)
   return { extract, url };
 }
 
-/* ── Award shelves (Explore) ──────────────────────────────────────────── */
+/* ── Award winners (pills on posters, dashboard rail) ───────────────── */
 
-export const AWARD_SHELVES = {
-  "best-picture": { qid: "Q102427", label: "Oscar Best Picture", subtitle: "Every Academy Award for Best Picture winner, newest first." },
-  "palme-dor": { qid: "Q179808", label: "Palme d'Or", subtitle: "Cannes' top prize, newest first." },
-  "golden-lion": { qid: "Q209459", label: "Golden Lion", subtitle: "Venice's top prize, newest first." },
-  "national-film-award": { qid: "Q1435633", label: "National Film Award", subtitle: "India's National Film Award for Best Feature Film." },
+/**
+ * The awards we badge, in priority order: a film that won several shows
+ * the first. `badge` is the poster pill, short enough for a 106px card.
+ */
+export const AWARDS = {
+  "best-picture": { qid: "Q102427", badge: "Best Picture", name: "Academy Award for Best Picture" },
+  "palme-dor": { qid: "Q179808", badge: "Palme d'Or", name: "Cannes Palme d'Or" },
+  "golden-lion": { qid: "Q209459", badge: "Golden Lion", name: "Venice Golden Lion" },
+  "national-film-award": { qid: "Q1435633", badge: "National Award", name: "National Film Award for Best Feature Film" },
 } as const;
 
-export type AwardShelfId = keyof typeof AWARD_SHELVES;
+export type AwardKey = keyof typeof AWARDS;
 
-export function isAwardShelfId(v: string | null): v is AwardShelfId {
-  return !!v && Object.prototype.hasOwnProperty.call(AWARD_SHELVES, v);
+export const AWARD_KEYS = Object.keys(AWARDS) as AwardKey[];
+
+export function isAwardKey(v: unknown): v is AwardKey {
+  return typeof v === "string" && Object.prototype.hasOwnProperty.call(AWARDS, v);
 }
 
 /**
@@ -448,8 +594,8 @@ export function isAwardShelfId(v: string | null): v is AwardShelfId {
  * from the award's statements): left to the planner, a cold run of this
  * query took 25 s instead of under one.
  */
-export function awardWinnersQuery(id: AwardShelfId): string {
-  const award = AWARD_SHELVES[id].qid;
+export function awardWinnersQuery(key: AwardKey): string {
+  const award = AWARDS[key].qid;
   return `SELECT ?film ?tmdb (MIN(?t) AS ?time) WHERE {
   hint:Query hint:optimizer "None" .
   ?st ps:P166 wd:${award} .
@@ -478,6 +624,24 @@ export function readAwardWinners(answer: unknown): AwardWinner[] {
     if (!prev || (year != null && (prev.awardYear == null || year < prev.awardYear))) out.set(tmdbId, { tmdbId, awardYear: year });
   }
   return [...out.values()].sort((a, b) => (b.awardYear ?? -Infinity) - (a.awardYear ?? -Infinity));
+}
+
+/** TMDB id → the award to badge (highest priority) and its year. */
+export type AwardIndex = Record<string, { award: AwardKey; year: number | null }>;
+
+export interface AwardIndexResponse {
+  index: AwardIndex;
+}
+
+export function buildAwardIndex(lists: Array<{ key: AwardKey; winners: AwardWinner[] }>): AwardIndex {
+  const index: AwardIndex = {};
+  for (const key of AWARD_KEYS) {
+    const list = lists.find((l) => l.key === key);
+    for (const w of list?.winners ?? []) {
+      if (!index[w.tmdbId]) index[w.tmdbId] = { award: key, year: w.awardYear };
+    }
+  }
+  return index;
 }
 
 /* ── Formatting ───────────────────────────────────────────────────────── */

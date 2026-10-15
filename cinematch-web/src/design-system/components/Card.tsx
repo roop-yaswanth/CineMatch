@@ -1,5 +1,6 @@
 "use client";
 
+import { PosterScore } from "./Score";
 import * as React from "react";
 import { forwardRef, type ReactNode, type HTMLAttributes, useState } from "react";
 import { motion, type HTMLMotionProps } from "framer-motion";
@@ -121,6 +122,7 @@ export interface PosterCardProps extends Omit<HTMLMotionProps<"div">, "children"
   alt: string;
   title: string;
   subtitle?: string;
+  /** IMDb rating (shown with the IMDb mark; never a TMDB average). */
   rating?: string | number;
   badge?: ReactNode;
   overlay?: ReactNode;
@@ -222,7 +224,7 @@ export function PosterCard({
           {!imageError && src && <img src={src} alt={alt} width={342} height={513} style={imageStyle} loading={priority ? "eager" : "lazy"} onError={() => setImageError(true)} />}
           {imageError && <div style={{ ...imageStyle, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--color-text-muted)", fontSize: "12px" }}>No image</div>}
           {badge && <div style={{ position: "absolute", top: 7, left: 7, zIndex: 3 }}>{badge}</div>}
-          {rating && <div style={{ position: "absolute", top: 8, right: 8, zIndex: 3, display: "inline-flex", alignItems: "center", gap: 3, padding: "2px 6px", borderRadius: 6, background: "rgba(0,0,0,0.55)", backdropFilter: "blur(8px)", color: "var(--color-rating)", fontSize: 10, fontWeight: 700 }}>★ {rating}</div>}
+          {rating && <PosterScore value={String(rating)} />}
           {overlay && <div style={{ position: "absolute", inset: 0, zIndex: 4, display: "flex", alignItems: "flex-end", padding: "12px" }}>{overlay}</div>}
           <div style={gradientOverlay} />
           <div style={contentStyle}>
@@ -241,7 +243,7 @@ export function PosterCard({
         {!imageError && src && <img src={src} alt={alt} width={342} height={513} style={imageStyle} loading={priority ? "eager" : "lazy"} onError={() => setImageError(true)} />}
         {imageError && <div style={{ ...imageStyle, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--color-text-muted)", fontSize: "12px" }}>No image</div>}
         {badge && <div style={{ position: "absolute", top: 7, left: 7, zIndex: 3 }}>{badge}</div>}
-        {rating && <div style={{ position: "absolute", top: 8, right: 8, zIndex: 3, display: "inline-flex", alignItems: "center", gap: 3, padding: "2px 6px", borderRadius: 6, background: "rgba(0,0,0,0.55)", backdropFilter: "blur(8px)", color: "var(--color-rating)", fontSize: 10, fontWeight: 700 }}>★ {rating}</div>}
+        {rating && <PosterScore value={String(rating)} />}
         {overlay && <div style={{ position: "absolute", inset: 0, zIndex: 4, display: "flex", alignItems: "flex-end", padding: "12px" }}>{overlay}</div>}
         <div style={gradientOverlay} />
         <div style={contentStyle}>

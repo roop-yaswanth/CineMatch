@@ -1,18 +1,15 @@
 "use client";
 
-import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 
 import { posterUrl } from "@/lib/api";
 import {
   compactCount,
-  formatCountdown,
   formatLabel,
   matchCastMember,
-  pendingAirings,
   type AnimeCharacter,
   type AnimeLink,
   type AnimeShowData,
-  type NextEpisodeView,
 } from "@/lib/anilist-core";
 import type { ShowSeed, TvCastMember } from "@/lib/tv";
 import type { DetailMovie } from "@/components/modals/MovieDetailModal";
@@ -62,69 +59,6 @@ export function AnimeBadges({ anime, compact = false }: { anime: AnimeShowData; 
             ))}
           </div>
         ))}
-    </div>
-  );
-}
-
-/* ── Next episode with AniList's exact time ───────────────────────────── */
-
-const whenFormat = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-const laterFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-
-/** Seconds since the epoch, refreshed every minute while mounted. */
-function useNowSeconds(): number {
-  const [now, setNow] = useState(() => Date.now() / 1000);
-  useEffect(() => {
-    const t = window.setInterval(() => setNow(Date.now() / 1000), 60_000);
-    return () => window.clearInterval(t);
-  }, []);
-  return now;
-}
-
-/**
- * A countdown to the next episode. Also used for other shows, with TVmaze's
- * time (`source` credits it).
- */
-export function AnimeNextEpisode({
-  view,
-  fallback = null,
-  source,
-}: {
-  view: NextEpisodeView;
-  fallback?: ReactNode;
-  source?: { label: string; url: string };
-}) {
-  const now = useNowSeconds();
-  // The page can stay open past an airing: move on to the next scheduled one,
-  // and back to TMDB's block when none is left.
-  const [cur, ...rest] = pendingAirings(view, now);
-  if (!cur) return <>{fallback}</>;
-  return (
-    <div className="tv-next">
-      <span className="tv-next-label">Next episode</span>
-      <span className="tv-next-title">
-        {cur.label}
-        {cur.name ? ` — ${cur.name}` : ""}
-      </span>
-      <span className="tv-next-date">
-        {whenFormat.format(new Date(cur.airingAt * 1000))} · <span className="tv-next-countdown">{formatCountdown(cur.airingAt - now)}</span>
-      </span>
-      {view.weekly && <span className="tv-next-weekly">New episodes {view.weekly}</span>}
-      {source && (
-        <a className="tv-next-source" href={source.url} target="_blank" rel="noopener noreferrer">
-          Schedule via {source.label}
-        </a>
-      )}
-      {rest.length > 0 && (
-        <ul className="tv-next-later" aria-label="Later episodes">
-          {rest.map((l) => (
-            <li key={l.airingAt}>
-              <span>{l.label}</span>
-              <span>{laterFormat.format(new Date(l.airingAt * 1000))}</span>
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }

@@ -16,22 +16,22 @@ import {
   IconHome,
   IconCompass,
   IconBookmark,
-  IconHeart,
   IconSearch,
 } from "@/components/shared/icons";
 
 interface NavItem {
   href: string;
   label: string;
-  id: "home" | "explore" | "watchlist" | "likes" | "search";
+  id: "home" | "explore" | "library" | "search";
   Icon: React.FC<{ active: boolean; size?: number }>;
 }
 
 const NAV_ITEMS: NavItem[] = [
   { id: "home", href: "/dashboard", label: "Home", Icon: IconHome },
   { id: "explore", href: "/explore", label: "Explore", Icon: IconCompass },
-  { id: "watchlist", href: "/your-likes?filter=watchlist", label: "Watchlist", Icon: IconBookmark },
-  { id: "likes", href: "/your-likes?filter=love", label: "Likes", Icon: IconHeart },
+  // One tab for everything you've rated or saved (the page filters it):
+  // Watchlist and Likes used to be two tabs onto the same page.
+  { id: "library", href: "/your-likes?filter=all", label: "Library", Icon: IconBookmark },
   { id: "search", href: "/search", label: "Search", Icon: IconSearch },
 ];
 
@@ -42,13 +42,11 @@ const HIDDEN_ROUTES: Array<(p: string) => boolean> = [
   (p) => p.startsWith("/about") || p.startsWith("/terms") || p.startsWith("/privacy"),
 ];
 
-function activeIdFor(pathname: string, filterParam: string | null): NavItem["id"] | null {
+function activeIdFor(pathname: string): NavItem["id"] | null {
   if (pathname === "/dashboard") return "home";
   if (pathname.startsWith("/explore")) return "explore";
   if (pathname.startsWith("/search")) return "search";
-  if (pathname.startsWith("/your-likes")) {
-    return filterParam === "watchlist" ? "watchlist" : "likes";
-  }
+  if (pathname.startsWith("/your-likes")) return "library";
   return null;
 }
 
@@ -69,7 +67,7 @@ export default function AppBottomNav() {
   const justDraggedRef = useRef(false);
   const [isDragging, setIsDragging] = useState(false);
 
-  const activeId = activeIdFor(pathname, filterParam);
+  const activeId = activeIdFor(pathname);
   const displayedActiveId = (optimisticId && optimisticId !== activeId) ? optimisticId : activeId;
   const activeIndex = Math.max(0, NAV_ITEMS.findIndex((item) => item.id === displayedActiveId));
 
@@ -176,7 +174,7 @@ export default function AppBottomNav() {
         const targetIsYourLikes = targetItem.href.startsWith("/your-likes");
 
         if (currentIsYourLikes && targetIsYourLikes) {
-          const targetFilter = targetItem.id === "watchlist" ? "watchlist" : "love";
+          const targetFilter = "all";
           if (typeof window !== "undefined") {
             window.dispatchEvent(new CustomEvent("cinematch:filter-change", { detail: targetFilter }));
           }
@@ -228,7 +226,7 @@ export default function AppBottomNav() {
         style={{
           position: "relative",
           display: "grid",
-          gridTemplateColumns: "repeat(5, 1fr)",
+          gridTemplateColumns: `repeat(${NAV_ITEMS.length}, 1fr)`,
           alignItems: "center",
           width: "100%",
           maxWidth: "430px",
@@ -254,7 +252,7 @@ export default function AppBottomNav() {
             top: "5px",
             bottom: "5px",
             left: "6px",
-            width: "calc((100% - 12px) / 5)",
+            width: `calc((100% - 12px) / ${NAV_ITEMS.length})`,
             transform: `translate3d(${activeIndex * 100}%, 0, 0)`,
             borderRadius: "999px",
             background: "linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.07) 100%)",
@@ -297,7 +295,7 @@ export default function AppBottomNav() {
 
                 if (currentIsYourLikes && targetIsYourLikes) {
                   e.preventDefault();
-                  const targetFilter = item.id === "watchlist" ? "watchlist" : "love";
+                  const targetFilter = "all";
                   if (typeof window !== "undefined") {
                     window.dispatchEvent(new CustomEvent("cinematch:filter-change", { detail: targetFilter }));
                   }

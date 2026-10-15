@@ -1,39 +1,49 @@
 "use client";
 
-import type { FilmExtras, FilmExtrasResponse, AwardShelfId } from "@/lib/film-extras-core";
-import type { ExploreMovie } from "@/lib/api";
+import { mergeExtras, type ExtrasPart, type FilmExtras, type FilmExtrasResponse } from "@/lib/film-extras-core";
 
 /**
- * Browser side of /api/film/extras and /api/film/awards. Never throws:
- * null means "show the sheet as it always was". Data is kept for the page's
- * lifetime; a null answer is asked again on the next open (the CDN answers
- * those quickly).
+ * Browser side of /api/film/extras. The sheet asks for both halves at once
+ * (`scores` from MDBList is fast, `facts` from Wikidata can take a few
+ * seconds cold) and shows each as it lands. Never throws: null means "show
+ * the sheet as it always was". Data is kept for the page's lifetime; a null
+ * answer is asked again on the next open (the CDN answers those quickly).
  */
-const extrasCache = new Map<number, Promise<FilmExtras | null>>();
+const cache = new Map<string, Promise<FilmExtras | null>>();
 
-export function fetchFilmExtras(tmdbId: number): Promise<FilmExtras | null> {
-  let p = extrasCache.get(tmdbId);
+function fetchPart(tmdbId: number, part: ExtrasPart): Promise<FilmExtras | null> {
+  const key = `${tmdbId}:${part}`;
+  let p = cache.get(key);
   if (!p) {
-    p = fetch(`/api/film/extras?id=${tmdbId}`)
+    p = fetch(`/api/film/extras?id=${tmdbId}&part=${part}`)
       .then((r) => (r.ok ? (r.json() as Promise<FilmExtrasResponse>) : { extras: null }))
       .then((d) => d?.extras ?? null)
       .catch(() => null);
     p.then((extras) => {
-      if (!extras) extrasCache.delete(tmdbId);
+      if (!extras) cache.delete(key);
     });
-    extrasCache.set(tmdbId, p);
+    cache.set(key, p);
   }
   return p;
 }
 
-export interface AwardShelfMovie extends ExploreMovie {
-  award_year: number | null;
-}
-
-/** Every winner of one award, newest first. Throws on failure (Explore shows its error state). */
-export async function fetchAwardShelf(award: AwardShelfId): Promise<AwardShelfMovie[]> {
-  const res = await fetch(`/api/film/awards?award=${award}`);
-  if (!res.ok) throw new Error(`Award shelf failed: ${res.status}`);
-  const d = (await res.json()) as { results?: AwardShelfMovie[] };
-  return d.results ?? [];
+/** Calls `onUpdate` with the merged extras each time a half arrives. Returns a cancel function. */
+export function loadFilmExtras(tmdbId: number, onUpdate: (extras: FilmExtras | null) => void): () => void {
+  let cancelled = false;
+  let scores: FilmExtras | null = null;
+  let facts: FilmExtras | null = null;
+  const push = () => {
+    if (!cancelled) onUpdate(mergeExtras(scores, facts));
+  };
+  fetchPart(tmdbId, "scores").then((d) => {
+    scores = d;
+    push();
+  });
+  fetchPart(tmdbId, "facts").then((d) => {
+    facts = d;
+    push();
+  });
+  return () => {
+    cancelled = true;
+  };
 }

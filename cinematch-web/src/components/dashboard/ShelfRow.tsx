@@ -15,6 +15,9 @@ import { usePoster, useBackdrop, prefetchBackdrops } from "@/lib/usePoster";
 import { useInViewOnce } from "@/lib/useInView";
 import { emojiBurst } from "@/lib/emojiBurst";
 import type { Shelf } from "./shelves";
+import { AwardPill, PosterScore, Score } from "@/design-system/components/Score";
+import { useAward } from "@/lib/awards";
+import { useImdbRating } from "@/lib/imdbRatings";
 
 export type QuickAction = "dislike" | "like" | "love" | "watchlist";
 
@@ -146,7 +149,8 @@ const PosterCard = memo(function PosterCard({
   // Only once the lookup has run (an off-screen card hasn't asked yet).
   const landscapeFallback = landscape && wanted && !backdrop.src && !backdrop.loading;
   const cardImage = landscape ? backdrop.src || poster : poster;
-  const imdb = movie.imdb_rating ? movie.imdb_rating.toFixed(1) : null;
+  const imdb = useImdbRating(tmdbId, movie.imdb_rating, wanted);
+  const award = useAward(tmdbId);
   const [isHovered, setIsHovered] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number; width: number } | null>(null);
@@ -279,11 +283,7 @@ const PosterCard = memo(function PosterCard({
               }
             }}
           />
-          {(imdb || yearLabel(movie)) && (
-            <span className={`shelf-card-badge${rank != null ? " ranked-badge" : ""}`}>
-              {imdb ? `★ ${imdb}` : yearLabel(movie)}
-            </span>
-          )}
+          {award && <AwardPill award={award.award} year={award.year} />}
 
           {/* Standard Quick Actions on Poster */}
           {onQuickAction && (
@@ -348,12 +348,11 @@ const PosterCard = memo(function PosterCard({
         <div className="shelf-card-info">
           <p className="poster-info-title">{movie.title}</p>
           <p className="poster-info-meta-text">
-            {/* Phones (≤767px) hide the poster badge and show the rating
-                here instead, dropping language/runtime so the line fits a
-                ~106px card; wider screens keep badge + full facts. */}
+            {/* IMDb in the caption at every width (artwork keeps only the
+                award pill); phones drop language/runtime so it fits. */}
             {imdb && (
               <span className="shelf-meta-rating">
-                <span aria-hidden="true">★</span> {imdb}
+                <Score source="imdb" value={imdb} size="sm" />
                 {yearLabel(movie) && <span aria-hidden="true"> · </span>}
               </span>
             )}
@@ -393,7 +392,9 @@ const PosterCard = memo(function PosterCard({
               width: coords.width,
               zIndex: 99999,
               borderRadius: "16px",
-              background: "rgba(18, 19, 26, 0.98)",
+              // Fully opaque: at 0.98 the titles of the rail below showed
+              // through the bottom of the card.
+              background: "rgb(18, 19, 26)",
               border: "1px solid rgba(255, 255, 255, 0.14)",
               boxShadow: "0 24px 60px rgba(0, 0, 0, 0.9), 0 4px 20px rgba(0, 0, 0, 0.6)",
               overflow: "hidden",
@@ -438,32 +439,7 @@ const PosterCard = memo(function PosterCard({
                 }}
               />
 
-              {/* Floating IMDb badge */}
-              {imdb && (
-                <span
-                  style={{
-                    position: "absolute",
-                    top: "10px",
-                    right: "10px",
-                    background: "rgba(10, 11, 16, 0.75)",
-                    backdropFilter: "blur(8px)",
-                    WebkitBackdropFilter: "blur(8px)",
-                    border: "1px solid rgba(255, 255, 255, 0.15)",
-                    borderRadius: "6px",
-                    padding: "3px 8px",
-                    fontSize: "11.5px",
-                    fontWeight: 700,
-                    color: "var(--color-rating, #f5c518)",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "3px",
-                    boxShadow: "0 2px 8px rgba(0,0,0,0.5)",
-                  }}
-                >
-                  <span style={{ fontSize: "11px" }}>★</span> {imdb}
-                </span>
-              )}
-
+              {imdb && <PosterScore value={imdb} className="ds-poster-score--hover" />}
               {/* Optional rank badge */}
               {rank != null && (
                 <span
@@ -471,12 +447,15 @@ const PosterCard = memo(function PosterCard({
                     position: "absolute",
                     top: "10px",
                     left: "10px",
-                    background: "linear-gradient(135deg, #a855f7, #6366f1)",
-                    borderRadius: "6px",
-                    padding: "3px 8px",
+                    // Monochrome: the rank is information, not a brand colour.
+                    background: "rgba(255, 255, 255, 0.92)",
+                    borderRadius: "4px",
+                    padding: "3px 7px",
                     fontSize: "11px",
                     fontWeight: 800,
-                    color: "#ffffff",
+                    color: "#0a0a0c",
+                    letterSpacing: "0.02em",
+                    fontVariantNumeric: "tabular-nums",
                     boxShadow: "0 2px 8px rgba(0,0,0,0.5)",
                   }}
                 >
@@ -496,6 +475,11 @@ const PosterCard = memo(function PosterCard({
                 gap: "8px",
               }}
             >
+              {award && (
+                <div>
+                  <AwardPill award={award.award} year={award.year} placement="inline" size="md" />
+                </div>
+              )}
               <h4
                 style={{
                   margin: 0,
@@ -776,7 +760,8 @@ const SpotlightCard = memo(function SpotlightCard({
   const backdrop = useBackdrop(movie.backdrop_path, recommendationId(movie), "w780", priority || nearViewport);
   const poster = usePoster(movie.poster_path, recommendationId(movie), "w342", movie.original_language, priority || nearViewport);
   const hasBackdrop = !!backdrop.src;
-  const imdb = movie.imdb_rating ? `★ ${movie.imdb_rating.toFixed(1)}` : (movie.vote_average ? `★ ${movie.vote_average.toFixed(1)}` : null);
+  const imdb = useImdbRating(recommendationId(movie), movie.imdb_rating, priority || nearViewport);
+  const award = useAward(recommendationId(movie));
   const runtime = formatRuntime(movie.runtime);
   const blurb = movie.reason?.trim() || movie.overview || "";
 
@@ -830,6 +815,7 @@ const SpotlightCard = memo(function SpotlightCard({
           </div>
         )}
         <div className="spotlight-scrim" aria-hidden />
+        {award && <AwardPill award={award.award} year={award.year} size="md" />}
       </div>
 
       <div className="spotlight-body">
@@ -838,7 +824,7 @@ const SpotlightCard = memo(function SpotlightCard({
           {yearLabel(movie) && <span>{yearLabel(movie)}</span>}
           {movie.original_language && <span>{languageLabel(movie.original_language)}</span>}
           {runtime && <span>{runtime}</span>}
-          {imdb && <span className="spotlight-imdb">{imdb}</span>}
+          {imdb && <Score source="imdb" value={imdb} size="sm" />}
         </div>
         {blurb && <p className="spotlight-blurb">{blurb}</p>}
       </div>

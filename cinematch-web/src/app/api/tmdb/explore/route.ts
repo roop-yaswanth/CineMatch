@@ -53,13 +53,20 @@ export async function GET(req: NextRequest) {
   const lang = req.nextUrl.searchParams.get("with_original_language") || "";
   const genres = req.nextUrl.searchParams.get("with_genres") || "";
   const customSort = req.nextUrl.searchParams.get("sort_by") || "";
+  // Release-year range from the Explore year filter; anything odd is ignored.
+  const yearParam = (k: string) => {
+    const v = req.nextUrl.searchParams.get(k);
+    return v && /^(18|19|20|21)\d{2}$/.test(v) ? v : "";
+  };
+  const yearFrom = yearParam("year_from");
+  const yearTo = yearParam("year_to");
 
   const iso = REGION_TO_ISO[region];
 
   let url: string;
 
   // If language, genre, or custom sort filter is active, use /discover/movie for server-side TMDB filtering across full catalog.
-  if (lang || genres || customSort) {
+  if (lang || genres || customSort || yearFrom || yearTo) {
     const discoverParams = new URLSearchParams({
       language: "en-US",
       page,
@@ -80,6 +87,10 @@ export async function GET(req: NextRequest) {
       else if (category === "now_playing" || category === "upcoming") finalSort = "primary_release_date.desc";
     }
     discoverParams.set("sort_by", finalSort);
+    // "Highest Rated" without a floor is a wall of 10/10s from 3 votes.
+    if (finalSort === "vote_average.desc") discoverParams.set("vote_count.gte", "300");
+    if (yearFrom) discoverParams.set("primary_release_date.gte", `${yearFrom}-01-01`);
+    if (yearTo) discoverParams.set("primary_release_date.lte", `${yearTo}-12-31`);
 
     if (category === "now_playing") {
       const today = new Date();

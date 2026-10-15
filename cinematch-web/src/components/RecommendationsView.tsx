@@ -19,7 +19,8 @@ import { DashTopbar } from "@/components/dashboard/DashTopbar";
 import { deriveTaste } from "@/lib/taste";
 import type { HeroPalette } from "@/lib/heroPalette";
 import CollectionOverlay, { type Collection } from "@/components/dashboard/CollectionOverlay";
-import { buildShelves, type Shelf } from "@/components/dashboard/shelves";
+import { buildAwardShelf, buildShelves, type AwardRailItem, type Shelf } from "@/components/dashboard/shelves";
+import { fetchAwardRail } from "@/lib/awards";
 import EmptyState from "@/components/ui/EmptyState";
 import { useSession } from "@/context/SessionContext";
 import type { DetailMovie } from "@/components/modals/MovieDetailModal";
@@ -83,7 +84,7 @@ export default function RecommendationsView({
   // Route-based navigation for sub-pages. Stable identities so the memoized
   // top bar doesn't re-render with every dashboard state change.
   const openYourLikes = useCallback(() => router.push("/your-likes"), [router]);
-  const openWatchlist = useCallback(() => router.push("/your-likes?filter=watchlist"), [router]);
+  const openWatchlist = useCallback(() => router.push("/your-likes?filter=all"), [router]);
   const openSearch = useCallback(() => router.push("/search"), [router]);
   const { openPreferences, openTutorial } = useSession();
   const openPrefs = useCallback(() => openPreferences(), [openPreferences]);
@@ -128,10 +129,27 @@ export default function RecommendationsView({
 
 
   const taste = useMemo(() => deriveTaste(history), [history]);
-  const { shelves, heroMovies } = useMemo(
+  const { shelves: recShelves, heroMovies } = useMemo(
     () => buildShelves(stacks, preferences, trendingHero, seenMovieIds, anchorRails, taste),
     [stacks, preferences, trendingHero, seenMovieIds, anchorRails, taste]
   );
+
+  // "Award winners" rail (Wikidata): fetched once, slotted in as the fifth
+  // rail. A failure just leaves it out.
+  const [awardItems, setAwardItems] = useState<AwardRailItem[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetchAwardRail()
+      .then((items) => { if (!cancelled) setAwardItems(items); })
+      .catch(() => { });
+    return () => { cancelled = true; };
+  }, []);
+  const shelves = useMemo(() => {
+    const award = awardItems ? buildAwardShelf(awardItems, preferences, seenMovieIds) : null;
+    if (!award || recShelves.length === 0) return recShelves;
+    const at = Math.min(4, recShelves.length);
+    return [...recShelves.slice(0, at), award, ...recShelves.slice(at)];
+  }, [recShelves, awardItems, preferences, seenMovieIds]);
 
   // Eagerly prefetch horizontal backdrops for the Hero Carousel
   useEffect(() => {

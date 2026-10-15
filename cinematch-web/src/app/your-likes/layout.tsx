@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Your collection",
+  title: "Library",
   description: "The movies you've liked, watchlisted, or set aside on CineMatch.",
   robots: { index: false, follow: false },
 };

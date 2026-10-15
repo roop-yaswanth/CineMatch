@@ -1,5 +1,8 @@
 "use client";
 
+import { AwardPill, Score } from "@/design-system/components/Score";
+import { useAward } from "@/lib/awards";
+import { useImdbRating } from "@/lib/imdbRatings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { preconnect } from "react-dom";
 
@@ -703,8 +706,10 @@ function HeroSlide({
   const year = movie.year ? String(movie.year) : "";
   const lang = movie.original_language ? languageLabel(movie.original_language) : "";
   const runtime = formatRuntime(movie.runtime);
-  const score = movie.imdb_rating ? movie.imdb_rating.toFixed(1) : (movie.vote_average ? movie.vote_average.toFixed(1) : null);
-  const chips = [year, lang, runtime, score ? `★ ${score}` : ""].filter(Boolean);
+  // IMDb only, with its mark (design-system Score); never a TMDB average.
+  const score = useImdbRating(recommendationId(movie), movie.imdb_rating);
+  const award = useAward(recommendationId(movie));
+  const chips = [year, lang, runtime].filter(Boolean);
 
   return (
     <motion.div
@@ -802,13 +807,19 @@ function HeroSlide({
             )}
           </div>
 
-          {chips.length > 0 && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }} aria-hidden>
+          {(chips.length > 0 || score || award) && (
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 10 }}>
+              {award && <AwardPill award={award.award} year={award.year} placement="inline" size="md" />}
               {chips.map((c) => (
-                <span key={c} className="hero-chip">
+                <span key={c} className="hero-chip" aria-hidden>
                   {c}
                 </span>
               ))}
+              {score && (
+                <span className="hero-chip hero-chip--score">
+                  <Score source="imdb" value={score} size="md" />
+                </span>
+              )}
             </div>
           )}
 

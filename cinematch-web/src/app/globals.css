@@ -216,18 +216,96 @@
 /* Detail sheet rate box: when the column is too narrow for "Add to
    Watchlist" and "Skip" side by side, stack them full width instead of
    wrapping the label onto two lines. */
+/* Rate this movie (MovieDetailModal): segmented reactions + one row of
+   Watchlist / Skip. Fits a ~160px desktop column without stacking. */
 .detail-rate {
-  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-@container (max-width: 279px) {
-  .detail-rate-pills {
-    flex-direction: column;
-  }
+.rate-seg {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
 
-  .detail-rate-pills > * {
-    flex: none !important;
-  }
+.rate-seg button {
+  position: relative;
+  flex: 1;
+  height: 40px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.2s ease, transform var(--dur-spring) var(--ease-spring);
+}
+
+@media (hover: hover) {
+  .rate-seg button:not([aria-pressed="true"]):hover { background: rgba(255, 255, 255, 0.07); }
+}
+
+.rate-seg button:active { transform: scale(0.92); }
+
+/* While it springs between segments the indicator passes under the other
+   emojis: z-index keeps every emoji above it. */
+.rate-seg-ind {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.rate-seg-emoji {
+  position: relative;
+  z-index: 1;
+  font-size: 19px;
+  line-height: 1;
+}
+
+.rate-row {
+  display: flex;
+  gap: 8px;
+}
+
+.rate-btn {
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, box-shadow 0.15s ease, transform var(--dur-spring) var(--ease-spring);
+}
+
+@media (hover: hover) {
+  .rate-btn:hover { background: rgba(255, 255, 255, 0.13); }
+}
+
+.rate-btn:active { transform: scale(0.95); }
+.rate-btn--grow { flex: 1; min-width: 0; }
+.rate-btn--icon { flex: none; width: 44px; padding: 0; }
+
+.rate-btn[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.38);
 }
 
 /* Where to watch: a new country's provider rows spring in. */
@@ -3162,26 +3240,15 @@ a[role="button"]:active,
   line-height: 1.35;
 }
 
-/* Rating moves from a badge on the art into the caption on phones only. */
+/* The IMDb rating lives in the caption under the poster (as on grid
+   cards), so the artwork carries only the award pill. */
 .shelf-meta-rating {
-  display: none;
-}
-
-.shelf-meta-rating > span:first-child {
-  color: var(--color-rating);
+  display: inline;
 }
 
 @media (max-width: 767px) {
-  /* ~106px cards: clean artwork (Apple TV / Music style). The rating
-     reads as "★ 7.3 · 2013" under the poster instead. */
-  .shelf-card-badge {
-    display: none;
-  }
-
-  .shelf-meta-rating {
-    display: inline;
-  }
-
+  /* ~106px cards: "IMDb 7.3 · 2013" under the poster, language and runtime
+     dropped so the line fits. */
   .shelf-meta-extra {
     display: none;
   }
@@ -5064,15 +5131,24 @@ a[role="button"]:active,
   color: rgba(255, 255, 255, 0.85);
 }
 
+/* Status: neutral glass like the kind chip; only a small dot says "live". */
 .tv-status-chip {
+  gap: 6px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   color: rgba(255, 255, 255, 0.6);
 }
 
 .tv-status-chip[data-tone="live"] {
-  border-color: rgba(48, 209, 88, 0.45);
-  background: rgba(48, 209, 88, 0.14);
-  color: #7ee2a0;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.tv-status-chip[data-tone="live"]::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #30d158;
+  box-shadow: 0 0 0 3px rgba(48, 209, 88, 0.18);
 }
 
 .tv-trailer-btn {
@@ -5180,32 +5256,113 @@ a[role="button"]:active,
   text-decoration: underline;
 }
 
+/* Next episode (components/tv/NextEpisode.tsx): calendar tile + text,
+   neutral glass, the countdown as a white pill. */
 .tv-next {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  border: 1px solid rgba(48, 209, 88, 0.28);
-  background: rgba(48, 209, 88, 0.08);
-  font-size: 13px;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
-.tv-next-label {
+.tv-next-cal {
+  flex: none;
+  width: 52px;
+  height: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.tv-next-cal-m {
   font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.tv-next-cal-d {
+  margin-top: 1px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-next-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tv-next-top .tv-next-pill { flex: none; }
+
+.tv-next-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tv-next-eyebrow {
+  font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #7ee2a0;
+  color: rgba(255, 255, 255, 0.45);
 }
 
 .tv-next-title {
+  font-size: 15px;
   font-weight: 600;
+  line-height: 1.3;
+  color: #fff;
 }
 
-.tv-next-date {
-  color: rgba(255, 255, 255, 0.6);
+.tv-next-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 2px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.tv-next-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #0a0a0c;
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tv-next-foot {
+  align-self: flex-start;
+  margin-top: 3px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.4);
+  text-decoration: none;
+}
+
+.tv-next-foot:hover {
+  color: rgba(255, 255, 255, 0.75);
+  text-decoration: underline;
 }
 
 .tv-hrow {
@@ -5606,19 +5763,7 @@ a[role="button"]:active,
   color: rgba(255, 255, 255, 0.55);
 }
 
-.tv-next-countdown {
-  color: #7ee2a0;
-  font-weight: 600;
-}
-
-.tv-next-weekly {
-  flex-basis: 100%;
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.55);
-}
-
 .tv-next-later {
-  flex-basis: 100%;
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
@@ -5638,101 +5783,158 @@ a[role="button"]:active,
   color: rgba(255, 255, 255, 0.75);
 }
 
-.tv-next-source {
-  flex-basis: 100%;
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.4);
-  text-decoration: none;
+/* ── Ratings & awards design system (design-system/components/Score.tsx) ─
+   One look for every score and prize. Marks carry the source; numbers are
+   white, tabular, flat (no pill). Sizes: lg sheet · md hero · sm caption. */
+
+:root {
+  --ds-imdb: #f5c518;
+  --ds-award-ink: #f3dc9b;
+  --ds-award-edge: rgba(243, 220, 155, 0.38);
 }
 
-.tv-next-source:hover {
-  color: rgba(255, 255, 255, 0.7);
-  text-decoration: underline;
+.ds-mark {
+  flex: none;
+  display: inline-block;
 }
 
-.explore-award-year {
-  margin-top: 6px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #fde68a;
+.ds-mark-imdb {
+  padding: 0.18em 0.32em 0.14em;
+  border-radius: 0.22em;
+  background: var(--ds-imdb);
+  color: #000;
+  font-family: Impact, "Arial Narrow Bold", "Helvetica Neue", Arial, sans-serif;
+  font-weight: 800;
+  font-size: 0.72em;
+  line-height: 1;
+  letter-spacing: 0.01em;
 }
 
-/* ── Movie sheet extras (components/modals/FilmExtras.tsx) ─────────────── */
+.ds-mark-icon { height: 1.32em; width: auto; }
+.ds-mark-lb { height: 0.86em; }
 
-.film-x-scores {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 12px;
-}
-
-.film-x-scores[data-compact] {
-  margin-top: 0;
-  gap: 5px;
-}
-
-.film-x-score {
+.ds-score {
   display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 5px 11px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.06);
+  align-items: center;
+  gap: 0.42em;
   color: #fff;
   text-decoration: none;
-  font-size: 12px;
-  line-height: 1.2;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.film-x-scores[data-compact] .film-x-score {
-  padding: 4px 9px;
-  font-size: 11.5px;
-}
-
-a.film-x-score:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.24);
-}
-
-.film-x-score-dot {
-  align-self: center;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.5);
-}
-
-.film-x-score-dot[data-tone="high"] { background: #7ee2a0; }
-.film-x-score-dot[data-tone="mid"] { background: #facc15; }
-.film-x-score-dot[data-tone="low"] { background: #f87171; }
-
-.film-x-score-value {
-  font-weight: 700;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.film-x-score-label {
-  color: rgba(255, 255, 255, 0.6);
-  font-weight: 500;
+.ds-score-value { font-weight: 650; letter-spacing: -0.01em; }
+
+.ds-score[data-size="lg"] { font-size: 17px; }
+.ds-score[data-size="md"] { font-size: 14px; }
+.ds-score[data-size="sm"] { font-size: 12px; gap: 0.36em; color: inherit; }
+.ds-score[data-size="sm"] .ds-mark-imdb { font-size: 0.68em; }
+.ds-score[data-size="sm"] .ds-score-value { font-weight: 600; }
+
+a.ds-score { border-radius: 6px; transition: opacity var(--dur-spring) var(--ease-spring); }
+@media (hover: hover) {
+  a.ds-score:hover { opacity: 0.78; }
+}
+a.ds-score:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.7); outline-offset: 3px; }
+
+.ds-score-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 22px;
+}
+.ds-score-row[data-size="md"] { gap: 8px 16px; }
+
+/* Rotten Tomatoes / Letterboxd arrive a beat after IMDb: they rise in to
+   its right instead of popping (IMDb itself never moves). */
+.ds-score-row > .ds-score + .ds-score {
+  animation: ds-score-in var(--dur-spring) var(--ease-spring) both;
+}
+@keyframes ds-score-in {
+  from { opacity: 0; transform: translateX(-6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ds-score-row > .ds-score + .ds-score { animation: none; }
 }
 
+/* The IMDb chip on artwork. */
+.ds-poster-score {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px 3px 3px;
+  border-radius: 6px;
+  /* Opaque, no backdrop blur: hundreds of blurred chips made rails jank on
+     mid-range phones (same reason as .shelf-card-badge). */
+  background: rgba(8, 9, 12, 0.86);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.hero-chip--score { padding: 3px 10px 3px 4px; }
+.hero-chip--score .ds-score { font-size: 12px; }
+.ds-poster-score--hover { top: 10px; right: 10px; font-size: 12px; }
+.similar-card-meta {
+  margin: 2px 0 0;
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+.similar-card-meta .ds-score { font-size: 10.5px; color: var(--color-text-secondary); }
+.ds-poster-score .ds-mark-imdb { font-size: 8px; padding: 2px 3px 1.5px; border-radius: 2.5px; }
+
+/* Award pill: squared, glass, soft gold ink. */
+.ds-award {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 14px);
+  padding: 3px 6px;
+  border-radius: 3px;
+  background: rgba(8, 9, 12, 0.86);
+  box-shadow: inset 0 0 0 0.5px var(--ds-award-edge);
+  color: var(--ds-award-ink);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.15;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.ds-award > span { overflow: hidden; text-overflow: ellipsis; }
+.ds-award[data-size="md"] { font-size: 10.5px; padding: 4px 8px; gap: 5px; }
+.ds-award[data-placement="poster"] {
+  position: absolute;
+  left: 7px;
+  top: 7px;
+  z-index: 3;
+  pointer-events: none;
+}
+.ds-award-icon { flex: none; width: 1.15em; height: 1.15em; }
+
+/* ── Movie sheet extras (components/modals/FilmExtras.tsx) ─────────────── */
+
+/* About this film: flat (no box), under "Rate this movie" on desktop. Long
+   leads scroll inside a fixed height there; phones clamp + "Read more". */
 .film-x-about {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 8px;
 }
 
 .film-x-about-text {
   margin: 0;
   font-size: 13px;
   line-height: 1.6;
-  color: rgba(255, 255, 255, 0.78);
+  color: rgba(255, 255, 255, 0.72);
 }
 
 .film-x-about-text[data-clamped] {
@@ -5740,6 +5942,22 @@ a.film-x-score:hover {
   -webkit-line-clamp: 5;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.film-x-about[data-scroll] .film-x-about-text {
+  max-height: calc(13px * 1.6 * 9);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  padding-right: 6px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+
+.film-x-about[data-scroll][data-end] .film-x-about-text {
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 
 .film-x-about-foot {
@@ -5806,7 +6024,7 @@ a.film-x-score:hover {
 .film-x-award-family {
   flex: none;
   font-weight: 700;
-  color: #fde68a;
+  color: var(--ds-award-ink);
 }
 
 .film-x-award-wins {
@@ -5818,9 +6036,28 @@ a.film-x-score:hover {
   color: rgba(255, 255, 255, 0.45);
 }
 
+.film-x-facts[data-sidebar] {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 22px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.film-x-facts[data-sidebar] .film-x-money {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.film-x-facts[data-sidebar] .film-x-awards li {
+  flex-direction: column;
+  gap: 1px;
+}
+
 .film-x-money {
-  display: flex;
-  gap: 24px;
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 14px 20px;
 }
 
 .film-x-money-value {
@@ -5879,8 +6116,8 @@ div.film-x-series-card { cursor: default; }
   justify-content: center;
   font-size: 11px;
   text-align: center;
-  padding: 0;
   color: rgba(255, 255, 255, 0.6);
+  transition: transform var(--dur-spring) var(--ease-spring), box-shadow 0.2s ease;
 }
 
 .film-x-series-poster img {
@@ -5898,7 +6135,7 @@ div.film-x-series-card { cursor: default; }
 .film-x-series-num {
   position: absolute;
   left: 5px;
-  top: 5px;
+  bottom: 5px;
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
@@ -5929,40 +6166,9 @@ div.film-x-series-card { cursor: default; }
 
 @media (hover: hover) {
   button.film-x-series-card:hover .film-x-series-poster {
+    transform: translateY(-2px);
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4);
   }
-}
-
-.film-x-links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-.film-x-links-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.film-x-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 11px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(255, 255, 255, 0.85);
-  font-size: 12px;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.film-x-link:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
 }
 
 .tv-ep-link {

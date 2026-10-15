@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 
 import { posterUrl } from "@/lib/api";
+import { useAward } from "@/lib/awards";
 import { formatMoney, type FilmExtras, type FilmSeriesEntry } from "@/lib/film-extras-core";
+import { AwardPill, ScoreRow, type ScoreProps } from "@/design-system/components/Score";
 
 /**
  * Movie-sheet pieces from /api/film/extras (lib/film-extras-core.ts). Each
@@ -20,53 +22,85 @@ const sectionLabel: React.CSSProperties = {
   color: "rgba(255, 255, 255, 0.45)",
 };
 
-/* ── Score badges (under the meta line) ───────────────────────────────── */
+/* ── Ratings row ──────────────────────────────────────────────────────── */
 
-/** Tone of a 0-100 score: a small dot, so the row stays monochrome. */
-const tone = (score: number) => (score >= 75 ? "high" : score >= 55 ? "mid" : "low");
+/**
+ * IMDb (ours, there from the first frame) → Rotten Tomatoes → Letterboxd
+ * (MDBList, land a moment later to its right). Each links to its page.
+ */
+export function FilmScores({
+  imdb,
+  imdbId,
+  imdbVotes,
+  extras,
+}: {
+  imdb: string | null;
+  imdbId?: string | null;
+  imdbVotes?: number | null;
+  extras: FilmExtras | null;
+}) {
+  const scores: ScoreProps[] = [];
+  if (imdb) {
+    scores.push({
+      source: "imdb",
+      value: imdb,
+      href: imdbId && /^tt\d+$/.test(imdbId) ? `https://www.imdb.com/title/${imdbId}/` : null,
+      detail: imdbVotes ? `${compact(imdbVotes)} ratings` : undefined,
+    });
+  }
+  for (const s of extras?.scores ?? []) {
+    scores.push({
+      source: s.source,
+      value: s.value,
+      fresh: s.fresh,
+      href: s.url,
+      detail: s.votes ? `${compact(s.votes)} ${s.source === "tomatoes" ? "reviews" : "ratings"}` : undefined,
+    });
+  }
+  return <ScoreRow scores={scores} size="lg" />;
+}
 
-export function FilmScoreBadges({ extras, compact = false }: { extras: FilmExtras | null; compact?: boolean }) {
-  if (!extras || extras.scores.length === 0) return null;
-  return (
-    <div className="film-x-scores" data-compact={compact ? "" : undefined} role="group" aria-label="Critic and audience scores">
-      {extras.scores.map((s) => {
-        const body = (
-          <>
-            <span className="film-x-score-dot" data-tone={tone(s.score)} aria-hidden />
-            <span className="film-x-score-value">{s.value}</span>
-            <span className="film-x-score-label">{s.label}</span>
-          </>
-        );
-        const title = s.votes ? `${s.label}: ${s.value} (${s.votes.toLocaleString()} ${s.source === "tomatoes" || s.source === "metacritic" ? "reviews" : "ratings"})` : `${s.label}: ${s.value}`;
-        return s.url ? (
-          <a key={s.source} className="film-x-score" href={s.url} target="_blank" rel="noopener noreferrer" title={title}>
-            {body}
-          </a>
-        ) : (
-          <span key={s.source} className="film-x-score" title={title}>
-            {body}
-          </span>
-        );
-      })}
-    </div>
-  );
+function compact(n: number): string {
+  return new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(n);
 }
 
 /* ── About this film (Wikipedia) ──────────────────────────────────────── */
 
-export function FilmAbout({ extras }: { extras: FilmExtras | null }) {
+/**
+ * Flat, no box. `scroll` (desktop): long leads scroll inside a fixed height
+ * with a fade at the bottom edge until the end is reached. Otherwise
+ * (phones): five lines and "Read more".
+ */
+export function FilmAbout({ extras, scroll = false }: { extras: FilmExtras | null; scroll?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [atEnd, setAtEnd] = useState(false);
+  const textRef = useRef<HTMLParagraphElement>(null);
   const about = extras?.about;
+
+  useEffect(() => {
+    const el = textRef.current;
+    if (!scroll || !el) return;
+    const check = () => setAtEnd(el.scrollTop + el.clientHeight >= el.scrollHeight - 2);
+    check();
+    el.addEventListener("scroll", check, { passive: true });
+    return () => el.removeEventListener("scroll", check);
+  }, [scroll, about]);
+
   if (!about) return null;
   const long = about.extract.length > 420;
   return (
-    <section className="film-x-about" aria-label="About this film">
+    <section className="film-x-about" aria-label="About this film" data-scroll={scroll ? "" : undefined} data-end={atEnd ? "" : undefined}>
       <h4 style={sectionLabel}>About this film</h4>
-      <p className="film-x-about-text" data-clamped={long && !open ? "" : undefined}>
+      <p
+        ref={textRef}
+        className="film-x-about-text"
+        data-clamped={!scroll && long && !open ? "" : undefined}
+        tabIndex={scroll ? 0 : undefined}
+      >
         {about.extract}
       </p>
       <div className="film-x-about-foot">
-        {long && (
+        {!scroll && long && (
           <button type="button" className="film-x-link-btn" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
             {open ? "Show less" : "Read more"}
           </button>
@@ -79,19 +113,36 @@ export function FilmAbout({ extras }: { extras: FilmExtras | null }) {
   );
 }
 
-/* ── Awards, box office, budget ───────────────────────────────────────── */
+/* ── Release, money, awards ───────────────────────────────────────────── */
 
-export function FilmFacts({ extras }: { extras: FilmExtras | null }) {
+const dayFormat = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+const formatDay = (iso: string) => dayFormat.format(new Date(`${iso}T00:00:00Z`));
+
+/** `sidebar`: the narrow column under the poster on desktop (facts as a 2-up grid). */
+export function FilmFacts({ extras, sidebar = false }: { extras: FilmExtras | null; sidebar?: boolean }) {
   if (!extras) return null;
-  const { awards, boxOffice, budget } = extras;
-  const money = [
-    ...(boxOffice ? [{ label: "Box office", value: formatMoney(boxOffice) }] : []),
+  const { awards, boxOffice, budget, release } = extras;
+  const today = new Date().toISOString().slice(0, 10);
+  const facts = [
+    ...(release?.theatrical ? [{ label: release.theatrical > today ? "In theatres" : "Released", value: formatDay(release.theatrical) }] : []),
+    ...(release?.digital ? [{ label: release.digital > today ? "Digital from" : "Digital", value: formatDay(release.digital) }] : []),
     ...(budget ? [{ label: "Budget", value: formatMoney(budget) }] : []),
+    ...(boxOffice ? [{ label: "Box office", value: formatMoney(boxOffice) }] : []),
   ];
   const groups = awards?.groups ?? [];
-  if (groups.length === 0 && money.length === 0) return null;
+  if (groups.length === 0 && facts.length === 0) return null;
   return (
-    <div className="film-x-facts">
+    <div className="film-x-facts" data-sidebar={sidebar ? "" : undefined}>
+      {facts.length > 0 && (
+        <div className="film-x-money">
+          {facts.map((m) => (
+            <div key={m.label}>
+              <div style={{ ...sectionLabel, marginBottom: "3px" }}>{m.label}</div>
+              <div className="film-x-money-value">{m.value}</div>
+            </div>
+          ))}
+        </div>
+      )}
       {groups.length > 0 && (
         <div className="film-x-awards">
           <h4 style={sectionLabel}>Awards</h4>
@@ -113,21 +164,22 @@ export function FilmFacts({ extras }: { extras: FilmExtras | null }) {
           )}
         </div>
       )}
-      {money.length > 0 && (
-        <div className="film-x-money">
-          {money.map((m) => (
-            <div key={m.label}>
-              <div style={{ ...sectionLabel, marginBottom: "3px" }}>{m.label}</div>
-              <div className="film-x-money-value">{m.value}</div>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
 
 /* ── Series in order ──────────────────────────────────────────────────── */
+
+function SeriesPoster({ entry, index }: { entry: FilmSeriesEntry; index: number }) {
+  const award = useAward(entry.tmdbId);
+  return (
+    <div className="film-x-series-poster">
+      {entry.poster_path ? <img src={posterUrl(entry.poster_path, "w185")} alt="" loading="lazy" /> : <span>{entry.title}</span>}
+      {award && <AwardPill award={award.award} year={award.year} />}
+      <span className="film-x-series-num">{index + 1}</span>
+    </div>
+  );
+}
 
 export function FilmSeries({
   extras,
@@ -158,10 +210,7 @@ export function FilmSeries({
         {series.entries.map((e, i) => {
           const card = (
             <>
-              <div className="film-x-series-poster">
-                {e.poster_path ? <img src={posterUrl(e.poster_path, "w185")} alt="" loading="lazy" /> : <span>{e.title}</span>}
-                <span className="film-x-series-num">{i + 1}</span>
-              </div>
+              <SeriesPoster entry={e} index={i} />
               <span className="film-x-series-title">{e.title}</span>
               {e.year && <span className="film-x-series-year">{e.year}</span>}
             </>
@@ -180,31 +229,5 @@ export function FilmSeries({
         })}
       </ol>
     </section>
-  );
-}
-
-/* ── Elsewhere (review sites, Wikipedia) ──────────────────────────────── */
-
-export function FilmLinks({ extras, imdbId }: { extras: FilmExtras | null; imdbId?: string | null }) {
-  const links = [
-    ...(imdbId && /^tt\d+$/.test(imdbId) ? [{ site: "imdb", label: "IMDb", url: `https://www.imdb.com/title/${imdbId}/` }] : []),
-    ...(extras?.links ?? []),
-  ];
-  // IMDb alone adds nothing new to the sheet.
-  if (!extras || links.length < 2) return null;
-  return (
-    <div className="film-x-links">
-      <span style={sectionLabel}>Elsewhere</span>
-      <div className="film-x-links-row">
-        {links.map((l) => (
-          <a key={l.site} href={l.url} target="_blank" rel="noopener noreferrer" className="film-x-link">
-            {l.label}
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M7 17 17 7M8 7h9v9" />
-            </svg>
-          </a>
-        ))}
-      </div>
-    </div>
   );
 }
