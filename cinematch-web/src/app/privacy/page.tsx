@@ -142,6 +142,11 @@ export default function PrivacyPage() {
           directly from TMDB&rsquo;s image servers, so TMDB receives your IP address.
           Watch-provider data comes from JustWatch via TMDB; ratings include IMDb data.
         </li>
+        <li>
+          <strong>AniList</strong>: anime details (scores, characters, airing times and official
+          streaming links). Your browser loads character photos and cover art directly from
+          AniList&rsquo;s image servers, so AniList receives your IP address.
+        </li>
       </ul>
       <p>
         We may also disclose data if the law requires it, or to protect the rights and

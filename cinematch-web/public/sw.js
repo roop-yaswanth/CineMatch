@@ -30,6 +30,7 @@ const CACHEABLE_API = [
   "/api/search", // also /api/search/multi
   "/api/imdb/",
   "/api/movies/similar",
+  "/api/anilist/", // anime details: public, keyed by TMDB id only
 ];
 
 // Static shell assets — DO NOT include "/" as it is a dynamic redirect route that causes TypeError: Failed to fetch in cache.addAll

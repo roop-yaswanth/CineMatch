@@ -33,6 +33,7 @@ interface RawTv {
   type?: string;
   in_production?: boolean;
   original_language?: string;
+  origin_country?: string[];
   genres?: Array<{ name: string }>;
   networks?: Array<{ id: number; name: string; logo_path?: string | null }>;
   created_by?: Array<{ id: number; name: string; profile_path?: string | null }>;
@@ -144,6 +145,7 @@ export async function GET(req: NextRequest) {
       in_production: Boolean(d.in_production),
       type: d.type || null,
       original_language: d.original_language || null,
+      origin_country: (d.origin_country ?? []).filter((c) => /^[A-Z]{2}$/.test(c)),
       genres: (d.genres ?? []).map((g) => g.name),
       networks: (d.networks ?? []).slice(0, 3).map((n) => ({ id: n.id, name: n.name, logo_path: n.logo_path || null })),
       created_by: (d.created_by ?? []).slice(0, 4).map((c) => ({ id: c.id, name: c.name, profile_path: c.profile_path || null })),

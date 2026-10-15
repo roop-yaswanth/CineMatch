@@ -10,7 +10,8 @@
  *                                mode uses eval() for callstack reconstruction;
  *                                it is never present in production.
  *   style-src 'unsafe-inline'  — required because we use inline style={} extensively.
- *   img-src                    — TMDB posters, http.cat error illustrations, IMDb/Amazon poster art.
+ *   img-src                    — TMDB posters, http.cat error illustrations, IMDb/Amazon poster art,
+ *                                AniList character photos, covers and service icons (s4.anilist.co).
  *   frame-src youtube-nocookie — for trailer embeds.
  *   connect-src                — fetch() targets: same-origin only (TMDB calls go through /api/*).
  *   frame-ancestors 'none'     — modern equivalent of X-Frame-Options: DENY.
@@ -37,7 +38,7 @@ export function buildCsp(nonce: string, isDev: boolean): string {
     "default-src 'self'",
     scriptSrc,
     "style-src 'self' 'unsafe-inline' https://accounts.google.com",
-    "img-src 'self' data: blob: https://image.tmdb.org https://www.themoviedb.org https://http.cat https://m.media-amazon.com",
+    "img-src 'self' data: blob: https://image.tmdb.org https://www.themoviedb.org https://http.cat https://m.media-amazon.com https://s4.anilist.co",
     "font-src 'self' data:",
     "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://accounts.google.com",
     "connect-src 'self' https://image.tmdb.org https://vitals.vercel-insights.com https://va.vercel-scripts.com https://accounts.google.com",

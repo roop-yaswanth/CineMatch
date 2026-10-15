@@ -12,11 +12,14 @@ import { clientIp, createRateLimiter } from "@/lib/rate-limit";
  *
  * "art" is the poster/backdrop lookup that every card fires as it scrolls into
  * view, so it gets the roomier bucket; everything else is one call per modal,
- * rail or page.
+ * rail or page. "anime" (/api/anilist/tv, one call per anime opened) is the
+ * tightest: AniList's whole budget is about 30 requests a minute, shared by
+ * every visitor, so one IP must not be able to spend it.
  */
 const limiters = {
   art: createRateLimiter(240, 6),
   data: createRateLimiter(80, 2.5),
+  anime: createRateLimiter(20, 0.25),
 };
 
 export function guardPublicApi(req: Request, bucket: keyof typeof limiters = "data"): NextResponse | null {

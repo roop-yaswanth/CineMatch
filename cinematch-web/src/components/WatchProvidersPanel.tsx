@@ -7,6 +7,7 @@ import { spring } from "@/lib/motion";
 import type { CountryProviders, WatchProvider, WatchProvidersResponse } from "@/app/api/tmdb-watch-providers/route";
 import type { StreamLinksResponse } from "@/app/api/stream-links/route";
 import { directLinkFor, type ProviderCategory, type StreamLink, type StreamLinksByCountry } from "@/lib/streamLinks";
+import { officialLinkFor, unmatchedServices, type AnimeService } from "@/lib/anilist-core";
 
 interface Props {
   tmdbId: number;
@@ -19,6 +20,10 @@ interface Props {
    *  desktop strip; each column is as wide as its icons and wraps them when
    *  space runs out. */
   layout?: "stack" | "columns";
+  /** Anime: official streaming links from AniList (one per service, any
+   *  country). They give matching provider icons a direct title link and
+   *  list the services TMDB doesn't show for the selected country. */
+  officialLinks?: AnimeService[];
 }
 
 // Map our app region labels → ISO country codes for the default-country guess.
@@ -193,6 +198,8 @@ function ProviderRow({
   providers,
   link,
   directLinks,
+  officialLinks,
+  country,
   column = false,
   enterDelay,
 }: {
@@ -207,6 +214,10 @@ function ProviderRow({
   link?: string;
   /** Streaming Availability links for this country (straight to the title). */
   directLinks?: StreamLink[];
+  /** AniList's official links: the next best direct link for a service. */
+  officialLinks?: AnimeService[];
+  /** Selected country (AniList links are used for US listings only). */
+  country: string;
 }) {
   if (!providers || providers.length === 0) return null;
   const enter = enterDelay !== undefined;
@@ -227,7 +238,7 @@ function ProviderRow({
       <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
         {providers.map((p) => {
           const logoUrl = p.logo_path ? `https://image.tmdb.org/t/p/w92${p.logo_path}` : null;
-          const href = directLinkFor(directLinks, p.provider_name, category) ?? link;
+          const href = directLinkFor(directLinks, p.provider_name, category) ?? officialLinkFor(p.provider_name, officialLinks ?? [], country) ?? link;
           const node = (
             <div
               key={p.provider_id}
@@ -264,6 +275,46 @@ function ProviderRow({
             node
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+/** AniList's official services that TMDB doesn't list for this country. */
+function OfficialRow({ services, column = false, enterDelay }: { services: AnimeService[]; column?: boolean; enterDelay?: number }) {
+  if (services.length === 0) return null;
+  const enter = enterDelay !== undefined;
+  return (
+    <div
+      className={enter ? "wtw-row-in" : undefined}
+      style={{
+        ...(column
+          ? { flex: "0 1 auto", minWidth: "52px", paddingLeft: "24px", borderLeft: "1px solid rgba(255,255,255,0.08)" }
+          : { marginTop: "10px" }),
+        ...(enter ? { animationDelay: `${enterDelay}ms` } : null),
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: "4px 8px", marginBottom: "8px" }}>
+        <span style={{ fontSize: "10px", fontWeight: 700, color: "rgba(255,255,255,0.5)", textTransform: "uppercase", letterSpacing: "0.07em" }}>Official sites</span>
+        <span style={{ fontSize: "10.5px", color: "rgba(255,255,255,0.35)" }}>Availability varies by country</span>
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+        {services.map((s) => (
+          <a
+            key={`${s.site}|${s.language ?? ""}`}
+            className="wtw-official"
+            href={s.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Watch on ${s.site}${s.language ? ` (${s.language})` : ""} (opens in a new tab)`}
+          >
+            <span className="wtw-official-icon" style={s.color ? { background: s.color } : undefined} aria-hidden>
+              {s.icon ? <img src={s.icon} alt="" width={16} height={16} decoding="async" /> : s.site.charAt(0)}
+            </span>
+            {s.site}
+            {s.language && <span className="wtw-official-lang">{s.language}</span>}
+          </a>
+        ))}
       </div>
     </div>
   );
@@ -335,7 +386,7 @@ const panelCardStyle: React.CSSProperties = {
   // where a blur shows nothing but has to be redrawn every frame it moves.
 };
 
-export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCountry, layout = "stack" }: Props) {
+export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCountry, layout = "stack", officialLinks }: Props) {
   const cached = watchProvidersCache.get(providersKey(tmdbId, kind));
   const [data, setData] = useState<WatchProvidersResponse | null>(cached ?? null);
   const [loading, setLoading] = useState(!cached);
@@ -463,6 +514,18 @@ export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCou
 
   const current: CountryProviders | undefined = data?.results?.[country];
   const directLinks = streamLinks?.key === linksKey ? streamLinks.countries[country.toUpperCase()] : undefined;
+  const official = officialLinks ?? [];
+  const categories: Array<[ProviderCategory, WatchProvider[] | undefined]> = current
+    ? [["flatrate", current.flatrate], ["free", current.free], ["ads", current.ads], ["rent", current.rent], ["buy", current.buy]]
+    : [];
+  const providerNames = categories.flatMap(([, list]) => (list ?? []).map((p) => p.provider_name));
+  const officialExtra = unmatchedServices(providerNames, official);
+  // Credit AniList only when one of its links is really on screen.
+  const usesAniList =
+    officialExtra.length > 0 ||
+    categories.some(([category, list]) =>
+      (list ?? []).some((p) => !directLinkFor(directLinks, p.provider_name, category) && !!officialLinkFor(p.provider_name, official, country))
+    );
 
   if (loading) {
     return (
@@ -475,6 +538,22 @@ export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCou
           <div className="skeleton-shimmer" style={{ width: "42px", height: "42px", borderRadius: "10px" }} />
           <div className="skeleton-shimmer" style={{ width: "42px", height: "42px", borderRadius: "10px" }} />
           <div className="skeleton-shimmer" style={{ width: "42px", height: "42px", borderRadius: "10px" }} />
+        </div>
+      </div>
+    );
+  }
+
+  if ((error || !data || availableCountries.length === 0) && official.length > 0) {
+    return (
+      <div style={panelCardStyle}>
+        <OfficialRow services={official} />
+        <div style={{ marginTop: "12px", display: "flex", justifyContent: "flex-end" }}>
+          <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.35)" }}>
+            Links by{" "}
+            <a href="https://anilist.co" target="_blank" rel="noopener noreferrer" style={{ color: "rgba(255,255,255,0.55)", textDecoration: "underline", textUnderlineOffset: "2px" }}>
+              AniList
+            </a>
+          </span>
         </div>
       </div>
     );
@@ -578,16 +657,20 @@ export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCou
       <>
         {/* Keyed by country so a new country's rows remount and spring
             in, staggered left to right. */}
-        <ProviderRow key={`${country}-flatrate`} enterDelay={picked ? 0 : undefined} column={column} title="Stream" category="flatrate" providers={current.flatrate} link={current.link} directLinks={directLinks} />
-        <ProviderRow key={`${country}-free`} enterDelay={picked ? 35 : undefined} column={column} title="Free" category="free" providers={current.free} link={current.link} directLinks={directLinks} />
-        <ProviderRow key={`${country}-ads`} enterDelay={picked ? 70 : undefined} column={column} title="With Ads" category="ads" providers={current.ads} link={current.link} directLinks={directLinks} />
-        <ProviderRow key={`${country}-rent`} enterDelay={picked ? 105 : undefined} column={column} title="Rent" category="rent" providers={current.rent} link={current.link} directLinks={directLinks} />
-        <ProviderRow key={`${country}-buy`} enterDelay={picked ? 140 : undefined} column={column} title="Buy" category="buy" providers={current.buy} link={current.link} directLinks={directLinks} />
+        <ProviderRow key={`${country}-flatrate`} enterDelay={picked ? 0 : undefined} column={column} title="Stream" category="flatrate" providers={current.flatrate} link={current.link} directLinks={directLinks} officialLinks={official} country={country} />
+        <ProviderRow key={`${country}-free`} enterDelay={picked ? 35 : undefined} column={column} title="Free" category="free" providers={current.free} link={current.link} directLinks={directLinks} officialLinks={official} country={country} />
+        <ProviderRow key={`${country}-ads`} enterDelay={picked ? 70 : undefined} column={column} title="With Ads" category="ads" providers={current.ads} link={current.link} directLinks={directLinks} officialLinks={official} country={country} />
+        <ProviderRow key={`${country}-rent`} enterDelay={picked ? 105 : undefined} column={column} title="Rent" category="rent" providers={current.rent} link={current.link} directLinks={directLinks} officialLinks={official} country={country} />
+        <ProviderRow key={`${country}-buy`} enterDelay={picked ? 140 : undefined} column={column} title="Buy" category="buy" providers={current.buy} link={current.link} directLinks={directLinks} officialLinks={official} country={country} />
+        <OfficialRow key={`${country}-official`} enterDelay={picked ? 175 : undefined} column={column} services={officialExtra} />
       </>
     ) : (
-      <div key={`${country}-none`} className={picked ? "wtw-row-in" : undefined} style={{ marginTop: column ? 0 : "10px", fontSize: "12px", color: "rgba(255,255,255,0.45)" }}>
-        Not listed for this country.
-      </div>
+      <>
+        <div key={`${country}-none`} className={picked ? "wtw-row-in" : undefined} style={{ marginTop: column ? 0 : "10px", fontSize: "12px", color: "rgba(255,255,255,0.45)" }}>
+          Not listed for this country.
+        </div>
+        <OfficialRow key={`${country}-official`} enterDelay={picked ? 35 : undefined} column={column} services={officialExtra} />
+      </>
     );
 
   // TMDB's terms require crediting JustWatch wherever its watch-provider
@@ -615,6 +698,19 @@ export default function WatchProvidersPanel({ tmdbId, kind = "movie", defaultCou
               style={{ color: "rgba(255,255,255,0.55)", textDecoration: "underline", textUnderlineOffset: "2px" }}
             >
               Movie of the Night
+            </a>
+          </>
+        )}
+        {usesAniList && (
+          <>
+            {" "}· anime links by{" "}
+            <a
+              href="https://anilist.co"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: "rgba(255,255,255,0.55)", textDecoration: "underline", textUnderlineOffset: "2px" }}
+            >
+              AniList
             </a>
           </>
         )}

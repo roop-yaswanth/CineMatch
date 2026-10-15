@@ -8,6 +8,7 @@ import { apiImdbTitle, languageLabel, posterUrl, type ImdbTitle } from "@/lib/ap
 import { pushBackHandler } from "@/lib/backStack";
 import { pauseHeroTrailers } from "@/lib/heroTrailerHold";
 import {
+  fetchAnimeShow,
   fetchTvSeason,
   fetchTvShow,
   tmdbTvUrl,
@@ -21,6 +22,8 @@ import Reveal from "@/components/ui/Reveal";
 import { TrailerOverlay, defaultTrailer, type DetailMovie } from "@/components/modals/MovieDetailModal";
 import type { TrailerVideo } from "@/app/api/tmdb-trailer/route";
 import { PersonDetailOverlay } from "@/components/modals/PersonDetailOverlay";
+import { animeFacts, choiceEpisodes, fansAlsoWatch, looksLikeAnime, matchEpisodeLinks, reconcileNext, seasonChoices, type AnimeShowData } from "@/lib/anilist-core";
+import { AnimeBadges, AnimeCharacters, AnimeNextEpisode, AnimeRail } from "@/components/tv/AnimeBits";
 
 /** Episodes shown before "Show all": long anime seasons run past 100. */
 const EPISODE_PAGE = 24;
@@ -134,7 +137,19 @@ function ScrollButtons({ target, step, label }: { target: React.RefObject<HTMLDi
 
 /* ── Episode row ───────────────────────────────────────────────────────── */
 
-function EpisodeRow({ ep, fallbackStill }: { ep: TvEpisode; fallbackStill: string | null }) {
+function EpisodeRow({
+  ep,
+  display,
+  link,
+  fallbackStill,
+}: {
+  ep: TvEpisode;
+  /** The number to show (AniList's numbering when seasons follow it). */
+  display: number;
+  /** The episode's page on an official streaming service, when verified. */
+  link?: { url: string; site: string };
+  fallbackStill: string | null;
+}) {
   const [open, setOpen] = useState(false);
   // "More" only when the clamped overview really is cut off.
   const [clamped, setClamped] = useState(false);
@@ -159,13 +174,31 @@ function EpisodeRow({ ep, fallbackStill }: { ep: TvEpisode; fallbackStill: strin
         {still ? (
           <img src={still} alt="" width={300} height={169} loading="lazy" decoding="async" style={!ep.still_path ? { filter: "blur(6px) brightness(0.55)", transform: "scale(1.1)" } : undefined} />
         ) : null}
-        <span className="tv-episode-num" aria-hidden>{ep.episode_number}</span>
+        <span className="tv-episode-num" aria-hidden>{display}</span>
       </div>
       <div className="tv-episode-body">
         <div className="tv-episode-head">
           <span className="tv-episode-title">
-            <span className="tv-episode-index">{ep.episode_number}.</span> {ep.name}
+            <span className="tv-episode-index">{display}.</span>{" "}
+            {link ? (
+              <a
+                className="tv-ep-link"
+                href={link.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Watch episode ${display}, ${ep.name}, on ${link.site} (opens in a new tab)`}
+              >
+                {ep.name}
+              </a>
+            ) : (
+              ep.name
+            )}
           </span>
+          {link && (
+            <span className="tv-ep-site" aria-hidden>
+              ▶ {link.site}
+            </span>
+          )}
           {ep.marker && (
             <span className="tv-episode-badge">{ep.marker === "finale" ? "Finale" : "Mid-season finale"}</span>
           )}
@@ -204,7 +237,9 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   const [isMobile, setIsMobile] = useState(false);
   const [details, setDetails] = useState<{ forId: number; data: TvShowDetails | null } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const [seasonPick, setSeasonPick] = useState<{ forId: number; season: number } | null>(null);
+  // The picked season choice; its TMDB season is the fallback when AniList
+  // data lands later and the choices change under it.
+  const [seasonPick, setSeasonPick] = useState<{ forId: number; key: string; tmdbSeason: number } | null>(null);
   const [seasonResult, setSeasonResult] = useState<{ key: string; data: TvSeasonDetails | null } | null>(null);
   const [seasonRetry, setSeasonRetry] = useState(0);
   const [showAllFor, setShowAllFor] = useState<string | null>(null);
@@ -215,10 +250,16 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   const [person, setPerson] = useState<{ forId: number; personId: number } | null>(null);
   const [trailer, setTrailer] = useState<{ forId: number; loading: boolean; languages: TrailerLang[]; videos: TrailerVideo[]; key: string | null } | null>(null);
   const [playerKey, setPlayerKey] = useState<string | null>(null);
+  // AniList details for anime (null: not anime, no match or unavailable).
+  const [anime, setAnime] = useState<{ forId: number; data: AnimeShowData | null } | null>(null);
+  const [animeAt, setAnimeAt] = useState(() => Date.now() / 1000);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const castRowRef = useRef<HTMLDivElement>(null);
   const similarRowRef = useRef<HTMLDivElement>(null);
+  const charactersRowRef = useRef<HTMLDivElement>(null);
+  const relatedRowRef = useRef<HTMLDivElement>(null);
+  const fansRowRef = useRef<HTMLDivElement>(null);
 
   const showWatch = watchFor === id;
   const setShowWatch = (fn: (v: boolean) => boolean) => setWatchFor(fn(showWatch) ? id : null);
@@ -310,10 +351,40 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   }, [imdbId]);
   const imdbRating = imdb && imdb.forId === imdbId ? imdb.data?.rating ?? null : null;
 
+  // AniList, for anime only. Fetched beside TMDB, never waited for: the
+  // page is complete without it and gains the anime sections when it lands.
+  const isAnime = !!show && looksLikeAnime(show);
+  useEffect(() => {
+    if (!show || !isAnime) return;
+    let cancelled = false;
+    fetchAnimeShow(show.id).then((data) => {
+      if (cancelled) return;
+      setAnime({ forId: show.id, data });
+      setAnimeAt(Date.now() / 1000);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [show, isAnime]);
+  const animeData = anime?.forId === id && show?.id === id ? anime.data : null;
+  // Latest AniList trailer for the trailer fetch's callback (AniList can land after the click).
+  const animeTrailerRef = useRef<string | null>(null);
+  useEffect(() => {
+    animeTrailerRef.current = animeData?.trailerYoutubeId ?? null;
+  }, [animeData]);
+
   // Seasons: the first regular season unless the user picked another.
   const seasons = useMemo(() => (show ? sortSeasons(show.seasons) : []), [show]);
-  const defaultSeason = seasons.find((s) => s.season_number > 0)?.season_number ?? seasons[0]?.season_number ?? null;
-  const season = seasonPick?.forId === id ? seasonPick.season : defaultSeason;
+  // Season picker entries: AniList's seasons when they line up with TMDB's.
+  const choices = useMemo(() => (show ? seasonChoices(show.seasons, animeData, seasonOptionLabel) : []), [show, animeData]);
+  const picked = seasonPick?.forId === id ? seasonPick : null;
+  const choice =
+    (picked && (choices.find((c) => c.key === picked.key) ?? choices.find((c) => c.tmdbSeason === picked.tmdbSeason))) ||
+    choices.find((c) => c.tmdbSeason > 0) ||
+    choices[0] ||
+    null;
+  const season = choice?.tmdbSeason ?? null;
+  // Episodes load per TMDB season, so AniList seasons inside one TMDB season share a fetch.
   const seasonKey = season == null ? null : `${id}:${season}`;
 
   useEffect(() => {
@@ -335,16 +406,20 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   const seasonLoading = !!seasonKey && seasonResult?.key !== seasonKey;
   const seasonFailed = !!seasonKey && !seasonLoading && !seasonData;
   const episodes = useMemo(() => seasonData?.episodes ?? [], [seasonData]);
+  const rows = useMemo(() => (choice ? choiceEpisodes(choice, episodes) : []), [choice, episodes]);
+  const links = useMemo(() => (animeData ? matchEpisodeLinks(rows, animeData.chain) : new Map<number, { url: string; site: string }>()), [rows, animeData]);
 
   // Trailer, on request (an explicit click, so no autoplay consent needed).
   const trailerHere = trailer?.forId === id ? trailer : null;
+  // TMDB's trailer first; AniList's YouTube trailer when TMDB has none.
+  const trailerKey = trailerHere?.key ?? animeData?.trailerYoutubeId ?? null;
   const watchTrailer = (langKey?: string) => {
     if (langKey) {
       setPlayerKey(langKey);
       return;
     }
     if (trailerHere && !trailerHere.loading) {
-      if (trailerHere.key) setPlayerKey(trailerHere.key);
+      if (trailerKey) setPlayerKey(trailerKey);
       return;
     }
     setTrailer({ forId: id, loading: true, languages: [], videos: [], key: null });
@@ -353,11 +428,15 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
       .then((d: { key: string | null; languages?: TrailerLang[]; videos?: TrailerVideo[] }) => {
         const languages = d.languages ?? [];
         const preferred = defaultTrailer(languages, d.videos ?? [], show?.original_language, d.key);
-        const key = preferred?.key ?? d.key ?? null;
-        setTrailer({ forId: id, loading: false, languages, videos: d.videos ?? [], key });
+        const tmdbKey = preferred?.key ?? d.key ?? null;
+        setTrailer({ forId: id, loading: false, languages, videos: d.videos ?? [], key: tmdbKey });
+        const key = tmdbKey ?? animeTrailerRef.current;
         if (key && languages.length <= 1) setPlayerKey(key);
       })
-      .catch(() => setTrailer({ forId: id, loading: false, languages: [], videos: [], key: null }));
+      .catch(() => {
+        setTrailer({ forId: id, loading: false, languages: [], videos: [], key: null });
+        if (animeTrailerRef.current) setPlayerKey(animeTrailerRef.current);
+      });
   };
 
   if (typeof document === "undefined") return null;
@@ -384,6 +463,11 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
     if (imdbRating != null) {
       metaBits.push(
         <span key="i" style={{ color: "#facc15", fontWeight: 700 }}>★ {imdbRating.toFixed(1)}</span>
+      );
+    }
+    if (animeData?.score != null) {
+      metaBits.push(
+        <span key="a" title="AniList users' average score">AniList {animeData.score}%</span>
       );
     }
   } else if (seed?.year) {
@@ -443,8 +527,15 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
     </div>
   ) : null;
 
+  // Above existing content, so it slides in instead of jumping the page.
+  const animeHeader = (
+    <Reveal open={!!animeData}>
+      {animeData && <AnimeBadges anime={animeData} />}
+    </Reveal>
+  );
+
   /* Trailer button */
-  const trailerNotFound = trailerHere && !trailerHere.loading && !trailerHere.key;
+  const trailerNotFound = trailerHere && !trailerHere.loading && !trailerKey;
   const trailerNode = trailerHere?.loading ? (
     <div className="tv-trailer-btn is-busy" role="status">
       <span className="tv-spinner" aria-hidden />
@@ -487,7 +578,7 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
 
   const wherePanel = (
     <Reveal open={showWatch && !!show}>
-      {show && <WatchProvidersPanel tmdbId={show.id} kind="tv" defaultCountry={country} movieTitle={show.name} />}
+      {show && <WatchProvidersPanel tmdbId={show.id} kind="tv" defaultCountry={country} movieTitle={show.name} officialLinks={animeData?.services} />}
     </Reveal>
   );
 
@@ -500,7 +591,8 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
     </div>
   ) : null;
 
-  const creditsRow = show && (show.created_by.length > 0 || show.networks.length > 0) ? (
+  const facts = animeData ? animeFacts(animeData) : [];
+  const creditsRow = show && (show.created_by.length > 0 || show.networks.length > 0 || facts.length > 0) ? (
     <div style={{ display: "flex", flexWrap: "wrap", gap: "16px 32px", fontSize: "13px" }}>
       {show.created_by.length > 0 && (
         <div>
@@ -523,11 +615,18 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
           <div style={{ fontWeight: 600 }}>{show.networks.map((n) => n.name).join(", ")}</div>
         </div>
       )}
+      {facts.map((f) => (
+        <div key={f.label}>
+          <div style={{ ...sectionTitle, fontSize: "10px", marginBottom: "3px", color: "rgba(255,255,255,0.45)" }}>{f.label}</div>
+          <div style={{ fontWeight: 600 }}>{f.value}</div>
+        </div>
+      ))}
     </div>
   ) : null;
 
   const next = show?.next_episode;
-  const nextNode = next ? (
+  const nextView = show && animeData ? reconcileNext(show, animeData, choices, animeAt) : null;
+  const tmdbNextNode = next ? (
     <div className="tv-next">
       <span className="tv-next-label">Next episode</span>
       <span className="tv-next-title">
@@ -536,30 +635,42 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
       <span className="tv-next-date">{next.air_date ? `Airs ${formatDay(next.air_date)}` : "Air date TBA"}</span>
     </div>
   ) : null;
+  // AniList's timed block; TMDB's again once every scheduled airing has passed.
+  const nextNode = nextView ? <AnimeNextEpisode view={nextView} fallback={tmdbNextNode} /> : tmdbNextNode;
 
   /* Seasons & episodes */
-  const showAll = showAllFor === seasonKey;
-  const visibleEpisodes = showAll ? episodes : episodes.slice(0, EPISODE_PAGE);
+  const choiceKey = choice ? `${id}:${choice.key}` : null;
+  const showAll = showAllFor === choiceKey;
+  const visibleRows = showAll ? rows : rows.slice(0, EPISODE_PAGE);
   const currentSeason = seasons.find((s) => s.season_number === season) ?? null;
+  // TMDB's season overview and year describe the whole TMDB season, so they
+  // show only when the choice is that whole season.
+  const wholeTmdbSeason = !!choice && !!currentSeason && (choice.absFrom === null || choice.count === currentSeason.episode_count);
+  const choiceYear = wholeTmdbSeason ? currentSeason?.air_year : Number(rows[0]?.ep.air_date?.slice(0, 4)) || null;
+  const choiceLabel = (c: (typeof choices)[number]) =>
+    c.wholeEntry ? `${c.label} — ${c.count} episode${c.count === 1 ? "" : "s"}${c.score != null ? ` · AniList ${c.score}%` : ""}` : c.label;
 
-  const seasonsSection = show && seasons.length > 0 ? (
+  const seasonsSection = show && choices.length > 0 ? (
     <section aria-labelledby="tv-seasons-title" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
       <h3 id="tv-seasons-title" style={sectionTitle}>
-        {seasons.length > 1 ? "Seasons & episodes" : "Episodes"}
+        {choices.length > 1 ? "Seasons & episodes" : "Episodes"}
       </h3>
 
-      {seasons.length > 1 && (
+      {choices.length > 1 && (
         <div className="tv-season-select-wrap">
           <label htmlFor="tv-season-select" className="sr-only">Season</label>
           <select
             id="tv-season-select"
             className="tv-season-select"
-            value={season ?? ""}
-            onChange={(e) => setSeasonPick({ forId: id, season: Number(e.target.value) })}
+            value={choice?.key ?? ""}
+            onChange={(e) => {
+              const next = choices.find((c) => c.key === e.target.value);
+              if (next) setSeasonPick({ forId: id, key: next.key, tmdbSeason: next.tmdbSeason });
+            }}
           >
-            {seasons.map((s) => (
-              <option key={s.season_number} value={s.season_number}>
-                {seasonOptionLabel(s)}
+            {choices.map((c) => (
+              <option key={c.key} value={c.key}>
+                {choiceLabel(c)}
               </option>
             ))}
           </select>
@@ -569,14 +680,14 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
         </div>
       )}
 
-      {currentSeason && (
+      {choice && (
         <div className="tv-season-head">
-          {[currentSeason.air_year, `${currentSeason.episode_count} episode${currentSeason.episode_count === 1 ? "" : "s"}`]
+          {[choiceYear, `${choice.count} episode${choice.count === 1 ? "" : "s"}`]
             .filter(Boolean)
             .join(" · ")}
         </div>
       )}
-      {seasonData?.overview && <p className="tv-season-overview">{seasonData.overview}</p>}
+      {wholeTmdbSeason && seasonData?.overview && <p className="tv-season-overview">{seasonData.overview}</p>}
 
       {seasonLoading && (
         <ul className="tv-episodes" aria-busy="true" aria-label="Loading episodes">
@@ -601,18 +712,18 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
       )}
 
       {!seasonLoading && seasonData && (
-        episodes.length === 0 ? (
+        rows.length === 0 ? (
           <p className="tv-season-overview">No episodes listed yet.</p>
         ) : (
           <>
             <ul className="tv-episodes">
-              {visibleEpisodes.map((ep) => (
-                <EpisodeRow key={ep.id} ep={ep} fallbackStill={fallbackStill} />
+              {visibleRows.map((r) => (
+                <EpisodeRow key={r.ep.id} ep={r.ep} display={r.display} link={links.get(r.ep.id)} fallbackStill={fallbackStill} />
               ))}
             </ul>
-            {!showAll && episodes.length > EPISODE_PAGE && (
-              <button type="button" className="tv-show-all" onClick={() => setShowAllFor(seasonKey)}>
-                Show all {episodes.length} episodes
+            {!showAll && rows.length > EPISODE_PAGE && (
+              <button type="button" className="tv-show-all" onClick={() => setShowAllFor(choiceKey)}>
+                Show all {rows.length} episodes
               </button>
             )}
           </>
@@ -668,6 +779,48 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
         ))}
       </div>
     </section>
+  ) : null;
+
+  /* Anime: characters replace the cast row; related titles and fans' picks
+     sit before "More like this" (minus what it already shows). */
+  const charactersSection = animeData && show && animeData.characters.length >= 4 ? (
+    <AnimeCharacters
+      key={animeData.anilistId}
+      characters={animeData.characters}
+      nativeLanguage={animeData.nativeLanguage}
+      cast={show.cast}
+      onPerson={setActivePersonId}
+      rowRef={charactersRowRef}
+      controls={!isMobile && <ScrollButtons target={charactersRowRef} step={260} label="characters" />}
+    />
+  ) : null;
+  const relatedSection = animeData ? (
+    <AnimeRail
+      id="tv-related-title"
+      title="Related"
+      items={animeData.related}
+      onShow={onSelectShow}
+      onMovie={onSelectMovie}
+      rowRef={relatedRowRef}
+      controls={!isMobile && <ScrollButtons target={relatedRowRef} step={320} label="related titles" />}
+    />
+  ) : null;
+  const fansSection = animeData ? (
+    <AnimeRail
+      id="tv-fans-title"
+      title="Fans also watch"
+      items={fansAlsoWatch(animeData.recommendations, show?.similar.map((s) => s.id) ?? [])}
+      onShow={onSelectShow}
+      onMovie={onSelectMovie}
+      rowRef={fansRowRef}
+      controls={!isMobile && <ScrollButtons target={fansRowRef} step={320} label="fans' picks" />}
+    />
+  ) : null;
+  const animeCredit = animeData ? (
+    <p className="tv-anime-credit tv-anime-fade">
+      Anime data from{" "}
+      <a href={animeData.siteUrl} target="_blank" rel="noopener noreferrer">AniList</a>
+    </p>
   ) : null;
 
   const loadingBody = (
@@ -766,12 +919,16 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
                       {titleBlock}
                       {metaLine}
                       {genresRow}
+                      {animeHeader}
                     </div>
                   </div>
                   {mainInfo}
                   {seasonsSection}
-                  {castSection}
+                  {charactersSection ?? castSection}
+                  {relatedSection}
+                  {fansSection}
                   {similarSection}
+                  {animeCredit}
                 </div>
               ) : (
                 <div className="tv-modal-body">
@@ -786,6 +943,7 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
                         {titleBlock}
                         {metaLine}
                         {genresRow}
+                        {animeHeader}
                       </div>
                       <div style={{ display: "flex", flexDirection: "column", gap: "16px", maxWidth: "620px" }}>
                         {mainInfo}
@@ -794,8 +952,11 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: "28px", paddingTop: "10px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
                     {seasonsSection}
-                    {castSection}
+                    {charactersSection ?? castSection}
+                    {relatedSection}
+                    {fansSection}
                     {similarSection}
+                    {animeCredit}
                   </div>
                 </div>
               )}

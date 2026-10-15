@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import type { MouseEvent } from "react";
 import { createDeviceFlag } from "@/lib/deviceFlag";
+import type { AnimeShowData, AnimeShowResponse } from "@/lib/anilist-core";
 
 /**
  * TV shows (series, anime, cartoons) inside CineMatch.
@@ -65,6 +66,8 @@ export interface TvShowDetails {
   in_production: boolean;
   type: string | null;
   original_language: string | null;
+  /** ISO 3166-1 codes; decides whether the show is looked up on AniList. */
+  origin_country: string[];
   genres: string[];
   networks: Array<{ id: number; name: string; logo_path: string | null }>;
   created_by: Array<{ id: number; name: string; profile_path: string | null }>;
@@ -129,6 +132,29 @@ export function fetchTvSeason(id: number, season: number): Promise<TvSeasonDetai
     p = getJson<TvSeasonDetails>(`/api/tmdb/tv/season?id=${id}&season=${season}`);
     p.catch(() => seasonCache.delete(key));
     seasonCache.set(key, p);
+  }
+  return p;
+}
+
+const animeCache = new Map<number, Promise<AnimeShowData | null>>();
+
+/**
+ * AniList details for an anime (see /api/anilist/tv). Never throws: null
+ * means "show it from TMDB alone". Only data is kept for the page's
+ * lifetime; a null answer is asked again on the next open (the CDN answers
+ * those quickly).
+ */
+export function fetchAnimeShow(id: number): Promise<AnimeShowData | null> {
+  let p = animeCache.get(id);
+  if (!p) {
+    p = fetch(`/api/anilist/tv?id=${id}`)
+      .then((r) => (r.ok ? (r.json() as Promise<AnimeShowResponse>) : { anime: null }))
+      .then((d) => d?.anime ?? null)
+      .catch(() => null);
+    p.then((anime) => {
+      if (!anime) animeCache.delete(id);
+    });
+    animeCache.set(id, p);
   }
   return p;
 }
