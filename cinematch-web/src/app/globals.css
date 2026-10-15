@@ -565,6 +565,23 @@ body>* {
   z-index: 1;
 }
 
+/* ─── Artwork save guard ─────────────
+   No "Save image" from a long-press or drag. iOS: no callout menu (also on
+   links wrapping a poster, whose menu offers the image too). Desktop
+   Safari/Chrome: no drag-to-desktop. The right-click menu and Firefox's
+   drag are blocked by the listener in layout.tsx. */
+img,
+video,
+a:has(img) {
+  -webkit-touch-callout: none;
+}
+
+img,
+video {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
 input,
 button,
 textarea,

@@ -144,6 +144,26 @@ export default async function RootLayout({
           }}
         />
         <div className="status-band" aria-hidden="true" />
+        {/* Artwork save guard: no right-click / Android long-press menu
+            ("Save image", "Open image in new tab") and no drag-out on
+            posters and backdrops. One delegated listener, so it covers
+            images added later too. iOS long-press is handled in CSS
+            (-webkit-touch-callout, globals.css). */}
+        <script
+          nonce={nonce}
+          dangerouslySetInnerHTML={{
+            __html: `
+              (function () {
+                function onArt(e) {
+                  var t = e.target;
+                  if (t instanceof Element && t.closest('img, picture, video')) e.preventDefault();
+                }
+                document.addEventListener('contextmenu', onArt);
+                document.addEventListener('dragstart', onArt);
+              })();
+            `,
+          }}
+        />
         {/* Organization + WebApplication structured data so search engines
             can render rich cards and connect this domain to the brand. */}
         <script
