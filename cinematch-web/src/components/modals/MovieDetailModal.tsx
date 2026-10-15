@@ -16,6 +16,7 @@ import { AwardPill, Score } from "@/design-system/components/Score";
 import { useAward } from "@/lib/awards";
 import { useImdbRating } from "@/lib/imdbRatings";
 import { prefersReducedMotion, spring } from "@/lib/motion";
+import { emojiBurst } from "@/lib/emojiBurst";
 
 const NOW_MS = new Date().getTime();
 
@@ -86,6 +87,17 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   const [imdbLive, setImdbLive] = useState<ImdbTitle | null>(null);
   const [extras, setExtras] = useState<{ forId: number; data: FilmExtras | null } | null>(null);
   const similarRowRef = useRef<HTMLDivElement>(null);
+  // Rate tray: hover/focus opens it on desktop (CSS); a tap toggles this.
+  const [rateOpen, setRateOpen] = useState(false);
+  const rateGroupRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!rateOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!rateGroupRef.current?.contains(e.target as Node)) setRateOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, [rateOpen]);
   const castRowRef = useRef<HTMLDivElement>(null);
 
   // Treat phones + small tablets as compact layout
@@ -111,6 +123,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
       setTrailerLanguages([]);
       setTrailerVideos([]);
       setActivePersonId(null);
+      setRateOpen(false);
       setEnglishPosterPath(null);
       setRuntimeLive(null);
       setCertificationLive(null);
@@ -811,52 +824,94 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   ) : null;
 
   /* ── Rate this movie buttons ── */
-  // Rate: two compact rows. A segmented control for the three reactions (a
-  // white indicator springs to the chosen one), then Watchlist and a square
-  // Skip. It used to be three full-width rows in a narrow column.
-  const sheetId = movie.tmdb_id ?? movie.id;
-  const reaction = (action: "love" | "like" | "dislike", label: string, emoji: string) => {
-    const isRated = userRating === action;
-    const title = isRated ? `Rated ${label} — tap to remove` : userRating ? `Change rating to ${label}` : `Rate ${label}`;
-    return (
-      <button type="button" onClick={() => handleActionClick(action)} aria-label={title} aria-pressed={isRated} title={title}>
-        {isRated && <motion.span layoutId={`rate-ind-${sheetId}`} className="rate-seg-ind" transition={spring.snappy} />}
-        <span className="rate-seg-emoji" aria-hidden>{emoji}</span>
-      </button>
-    );
-  };
-  const bookmarkIcon = (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill={isWatchlisted ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-    </svg>
-  );
+  // Rate: one row, like the reaction control on dashboard cards. A "Rate"
+  // pill (your reaction once you've rated) opens a floating tray of the
+  // three reactions on hover, focus or tap; Watchlist and Skip are icons.
+  const REACTIONS = [
+    { action: "love", verb: "Love", done: "Loved", emoji: "😍" },
+    { action: "like", verb: "Like", done: "Liked", emoji: "😀" },
+    { action: "dislike", verb: "Not for me", done: "Not for me", emoji: "🙁" },
+  ] as const;
+  const myReaction = REACTIONS.find((r) => r.action === userRating) ?? null;
   const rateSection = onAction ? (
     <div className="detail-rate">
       <h4 style={{ margin: "0 0 2px 0", fontSize: "11px", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "rgba(255, 255, 255, 0.5)" }}>
         Rate this movie
       </h4>
-      <div className="rate-seg" role="group" aria-label="Your rating">
-        {reaction("love", "Love", "😍")}
-        {reaction("like", "Like", "😀")}
-        {reaction("dislike", "Not for me", "🙁")}
-      </div>
       <div className="rate-row">
+        <div
+          ref={rateGroupRef}
+          className="rate-pick"
+          data-open={rateOpen ? "" : undefined}
+          onKeyDown={(e) => {
+            // Keyboard focus opens the tray too (:focus-within): Escape closes it.
+            if (e.key !== "Escape") return;
+            e.stopPropagation();
+            setRateOpen(false);
+            (document.activeElement as HTMLElement | null)?.blur();
+          }}
+        >
+          <button
+            type="button"
+            className="rate-btn rate-pick-trigger"
+            aria-haspopup="true"
+            aria-expanded={rateOpen}
+            onClick={() => setRateOpen((o) => !o)}
+            title={myReaction ? `You rated it: ${myReaction.done}` : "Rate this movie"}
+          >
+            {myReaction ? (
+              <span className="rate-pick-emoji" aria-hidden>{myReaction.emoji}</span>
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinejoin="round" aria-hidden>
+                <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" />
+              </svg>
+            )}
+            <span>{myReaction ? myReaction.done : "Rate"}</span>
+          </button>
+          <div className="rate-tray" role="group" aria-label="Your rating">
+            {REACTIONS.map((r) => {
+              const on = userRating === r.action;
+              return (
+                <button
+                  key={r.action}
+                  type="button"
+                  className="rate-tray-item"
+                  aria-pressed={on}
+                  aria-label={on ? `${r.done} — tap to remove` : r.verb}
+                  onClick={(e) => {
+                    if (!on) emojiBurst(e.currentTarget, r.action);
+                    handleActionClick(r.action);
+                    setRateOpen(false);
+                    e.currentTarget.blur();
+                  }}
+                >
+                  <span aria-hidden>{r.emoji}</span>
+                  <span className="shelf-tooltip">{on ? "Remove" : r.verb}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <button
           type="button"
-          className="rate-btn rate-btn--grow"
-          onClick={() => handleActionClick("watchlist")}
+          className="rate-btn rate-btn--icon"
+          onClick={(e) => {
+            if (!isWatchlisted) emojiBurst(e.currentTarget, "watchlist");
+            handleActionClick("watchlist");
+          }}
           aria-pressed={isWatchlisted}
-          title={isWatchlisted ? "Remove from watchlist" : "Add to watchlist"}
+          aria-label={isWatchlisted ? "Remove from watchlist" : "Add to watchlist"}
         >
-          {bookmarkIcon}
-          <span>{isWatchlisted ? "Saved" : "Watchlist"}</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill={isWatchlisted ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+          </svg>
+          <span className="shelf-tooltip">{isWatchlisted ? "In Watchlist" : "Add to Watchlist"}</span>
         </button>
         <button
           type="button"
           className="rate-btn rate-btn--icon"
           onClick={() => handleActionClick("skip")}
           aria-label="Skip — not interested right now"
-          title="Skip"
         >
           <AnimatePresence mode="wait" initial={false}>
             {successAction === "skip" ? (
@@ -870,6 +925,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
               </motion.svg>
             )}
           </AnimatePresence>
+          <span className="shelf-tooltip">Skip</span>
         </button>
       </div>
     </div>
