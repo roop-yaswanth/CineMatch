@@ -3147,8 +3147,8 @@ a[role="button"]:active,
   overflow: hidden;
   cursor: pointer;
   outline: none;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 240px;
+  /* No content-visibility here: in a horizontal rail it made each card
+     render only as it slid in, a hitch per card while paging. */
   background: var(--color-surface);
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4);
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;

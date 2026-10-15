@@ -5,7 +5,7 @@
  */
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { createPortal } from "react-dom";
 import { useMounted } from "@/lib/useMounted";
 
@@ -112,6 +112,7 @@ const PosterCard = memo(function PosterCard({
   movie,
   rank,
   priority,
+  prefetch = false,
   landscape = false,
   onOpen,
   onQuickAction,
@@ -119,6 +120,8 @@ const PosterCard = memo(function PosterCard({
   movie: Recommendation;
   rank?: number;
   priority?: boolean;
+  /** Load artwork now: the rail is about to scroll this card into view. */
+  prefetch?: boolean;
   /** 16:9 backdrop card (the Top 10 row): ten portrait posters left most of
    *  a wide screen empty, ten wide cards always fill the rail. */
   landscape?: boolean;
@@ -130,16 +133,17 @@ const PosterCard = memo(function PosterCard({
   // Artwork lookups wait until the card is about to scroll into view; a
   // dashboard mounts ~450 cards and most are never seen.
   const nearViewport = useInViewOnce(cardRef, "400px");
-  const poster = usePoster(movie.poster_path, tmdbId, "w342", movie.original_language, priority || nearViewport);
+  const wanted = priority || nearViewport || prefetch;
+  const poster = usePoster(movie.poster_path, tmdbId, "w342", movie.original_language, wanted);
   // Portrait cards use the landscape backdrop only for the desktop hover
   // preview, so it is fetched when the pointer arrives (racing the 700ms
   // open delay). Landscape cards show it, so they fetch it like the poster.
   const [previewArmed, setPreviewArmed] = useState(false);
-  const backdrop = useBackdrop(movie.backdrop_path, tmdbId, "w780", previewArmed || (landscape && (priority || nearViewport)));
+  const backdrop = useBackdrop(movie.backdrop_path, tmdbId, "w780", previewArmed || (landscape && wanted));
   const previewImage = backdrop.src || poster;
   // No backdrop at all: the poster, centred on a blurred copy of itself.
   // Only once the lookup has run (an off-screen card hasn't asked yet).
-  const landscapeFallback = landscape && (priority || nearViewport) && !backdrop.src && !backdrop.loading;
+  const landscapeFallback = landscape && wanted && !backdrop.src && !backdrop.loading;
   const cardImage = landscape ? backdrop.src || poster : poster;
   const imdb = movie.imdb_rating ? movie.imdb_rating.toFixed(1) : null;
   const [isHovered, setIsHovered] = useState(false);
@@ -253,7 +257,7 @@ const PosterCard = memo(function PosterCard({
             className={landscapeFallback ? "shelf-landscape-poster" : undefined}
             width={landscape && !landscapeFallback ? 780 : 342}
             height={landscape && !landscapeFallback ? 439 : 513}
-            loading={priority ? "eager" : "lazy"}
+            loading={priority || prefetch ? "eager" : "lazy"}
             fetchPriority={priority ? "high" : undefined}
             decoding="async"
             draggable={false}
@@ -895,9 +899,54 @@ const SpotlightCard = memo(function SpotlightCard({
 
 /* ─── The row ─────────────────────────────────────────────────────── */
 
+/** Arrow paging: a critically damped spring (no overshoot), settling in about
+ *  half a second. Stiffer = snappier; the damping keeps it from bouncing. */
+const SPRING_K = 170;
+const SPRING_C = 2 * Math.sqrt(SPRING_K);
+
 function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQuickAction }: ShelfRowProps) {
   const trackRef = useRef<HTMLDivElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
   const [edges, setEdges] = useState({ start: false, end: false });
+  const reduceMotion = useReducedMotion();
+
+  // ── Artwork one page ahead ──
+  // A rail clips its off-screen cards, so each card only saw itself "in view"
+  // once it was already sliding in: artwork popped in mid-scroll, which read
+  // as dropped frames. While the rail is near the viewport, cards up to one
+  // page past the visible edge load early (and the arrows push that further
+  // before they move), so incoming cards arrive already painted.
+  const railNear = useInViewOnce(sectionRef, "600px");
+  const [prefetchUpTo, setPrefetchUpTo] = useState(-1);
+  const count = shelf.movies.length;
+  const prefetchThrough = useCallback(
+    (rightEdgePx: number) => {
+      const t = trackRef.current;
+      if (!t || count === 0) return;
+      const perCard = t.scrollWidth / count;
+      const last = Math.min(count - 1, Math.ceil(rightEdgePx / perCard));
+      setPrefetchUpTo((prev) => (last > prev ? last : prev));
+    },
+    [count]
+  );
+  useEffect(() => {
+    const t = trackRef.current;
+    if (!railNear || !t) return;
+    prefetchThrough(t.scrollLeft + 2 * t.clientWidth);
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        prefetchThrough(t.scrollLeft + 2 * t.clientWidth);
+      });
+    };
+    t.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      t.removeEventListener("scroll", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [railNear, prefetchThrough]);
 
   const updateEdges = useCallback(() => {
     const t = trackRef.current;
@@ -938,16 +987,78 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
     [onQuickAction, shelf]
   );
 
+  // ── Arrow paging with a spring ──
+  // The browser's smooth scroll runs a fixed ease that felt flat; this drives
+  // scrollLeft with a damped spring instead. A second click mid-flight just
+  // moves the target (velocity carries over), and any wheel, touch or click
+  // in the rail hands control straight back to the user.
+  const springRef = useRef<{ raf: number; target: number; x: number; v: number; last: number } | null>(null);
+  const stopSpring = useCallback(() => {
+    const s = springRef.current;
+    if (s) cancelAnimationFrame(s.raf);
+    springRef.current = null;
+  }, []);
+  useEffect(() => {
+    const t = trackRef.current;
+    if (!t) return;
+    t.addEventListener("wheel", stopSpring, { passive: true });
+    t.addEventListener("touchstart", stopSpring, { passive: true });
+    t.addEventListener("pointerdown", stopSpring);
+    return () => {
+      t.removeEventListener("wheel", stopSpring);
+      t.removeEventListener("touchstart", stopSpring);
+      t.removeEventListener("pointerdown", stopSpring);
+      stopSpring();
+    };
+  }, [stopSpring]);
+
   const scrollByPage = (dir: 1 | -1) => {
     const t = trackRef.current;
     if (!t) return;
 
     const distance = Math.max(240, Math.floor(t.clientWidth * 0.85));
-    t.scrollBy({ left: dir * distance, behavior: "smooth" });
+    const max = Math.max(0, t.scrollWidth - t.clientWidth);
+    const base = springRef.current ? springRef.current.target : t.scrollLeft;
+    const target = Math.min(max, Math.max(0, base + dir * distance));
+    // Artwork for the page we're heading to starts loading before we move.
+    prefetchThrough(target + 2 * t.clientWidth);
+
+    if (reduceMotion) {
+      stopSpring();
+      t.scrollLeft = target;
+      return;
+    }
+    if (springRef.current) {
+      springRef.current.target = target;
+      return;
+    }
+    const s = { raf: 0, target, x: t.scrollLeft, v: 0, last: performance.now() };
+    springRef.current = s;
+    const step = (now: number) => {
+      if (springRef.current !== s) return;
+      // Small fixed sub-steps keep the integration stable on slow frames.
+      let dt = Math.min(0.05, (now - s.last) / 1000);
+      s.last = now;
+      while (dt > 0) {
+        const h = Math.min(dt, 1 / 120);
+        s.v += (-SPRING_K * (s.x - s.target) - SPRING_C * s.v) * h;
+        s.x += s.v * h;
+        dt -= h;
+      }
+      if (Math.abs(s.target - s.x) < 0.5 && Math.abs(s.v) < 4) {
+        t.scrollLeft = s.target;
+        springRef.current = null;
+        return;
+      }
+      t.scrollLeft = s.x;
+      s.raf = requestAnimationFrame(step);
+    };
+    s.raf = requestAnimationFrame(step);
   };
 
   return (
     <motion.section
+      ref={sectionRef}
       className="shelf-section"
       id={`shelf-${shelf.id}`}
       initial={{ opacity: 0, y: 16 }}
@@ -977,6 +1088,7 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
                   rank={shelf.variant === "ranked" ? i + 1 : undefined}
                   landscape={shelf.variant === "ranked"}
                   priority={priority && i < 4}
+                  prefetch={i <= prefetchUpTo}
                   onOpen={openMovie}
                   onQuickAction={quickAction}
                 />
@@ -1007,6 +1119,10 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
             type="button"
             className="carousel-btn carousel-btn-right"
             aria-label={`Scroll ${shelf.title} forward`}
+            onPointerEnter={() => {
+              const t = trackRef.current;
+              if (t) prefetchThrough(t.scrollLeft + 3 * t.clientWidth);
+            }}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
