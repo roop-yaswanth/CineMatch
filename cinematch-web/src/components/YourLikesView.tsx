@@ -42,12 +42,12 @@ function normalizeFilter(f?: string | null): InteractionFilter {
   if (f === "watchlist") return "watchlist";
   if (f === "not_watched") return "not_watched";
   if (f === "dislike") return "dislike";
-  if (f === "all") return "all";
-  return "love";
+  // Library opens on everything unless a filter is asked for.
+  return "all";
 }
 
 const INTERACTION_FILTERS: Array<{ value: InteractionFilter; label: string }> = [
-  { value: "all", label: "All Reactions" },
+  { value: "all", label: "Everything" },
   { value: "love", label: "Loved" },
   { value: "like", label: "Liked" },
   { value: "watchlist", label: "Watchlist" },
@@ -55,7 +55,7 @@ const INTERACTION_FILTERS: Array<{ value: InteractionFilter; label: string }> = 
   { value: "dislike", label: "Disliked" },
 ];
 
-export default function YourLikesView({ sessionId, onClose, initialFilter = "love" }: Props) {
+export default function YourLikesView({ sessionId, onClose, initialFilter = "all" }: Props) {
   const router = useRouter();
   const { logout } = useSession();
   const [items, setItems] = useState<HistoryListItem[]>([]);
@@ -229,7 +229,7 @@ export default function YourLikesView({ sessionId, onClose, initialFilter = "lov
           showNavTabs
           title={
             <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
-              {interactionFilter === "watchlist" ? "Watchlist" : interactionFilter === "love" ? "Loved Movies" : interactionFilter === "like" ? "Liked Movies" : "Your Collection"}
+              Library
             </span>
           }
           rightSlot={

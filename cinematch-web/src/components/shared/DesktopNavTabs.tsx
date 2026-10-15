@@ -179,14 +179,14 @@ export function DesktopNavTabs({ onPreferences, onWatchlist, variant = "default"
         onClick={() => {
           press("watchlist");
           if (onWatchlist) onWatchlist();
-          else router.push("/your-likes?filter=watchlist");
+          else router.push("/your-likes?filter=all");
         }}
         aria-current={isWatchlistActive ? "page" : undefined}
       >
         <span className="desktop-tab-icon" aria-hidden="true">
           <IconBookmark size={14} />
         </span>
-        <span>Watchlist</span>
+        <span>Library</span>
       </button>
 
       <button

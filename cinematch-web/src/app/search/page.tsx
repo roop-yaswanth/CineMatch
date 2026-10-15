@@ -1,5 +1,6 @@
 "use client";
 
+import { AwardBadge, Score } from "@/design-system/components/Score";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
@@ -561,6 +562,7 @@ function MovieGrid({ movies, onSelect, query }: { movies: MultiSearchMovie[]; on
               {m.poster_path ? (
                 <img src={posterUrl(m.poster_path, "w342")} alt={m.title} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
               ) : null}
+              {!isImdb && <AwardBadge tmdbId={m.tmdb_id} />}
               {isImdb && (
                 <div style={{ position: "absolute", top: "6px", right: "6px", background: "rgba(var(--rgb-rating),0.92)", color: "#000", fontSize: "9px", fontWeight: 700, padding: "2px 6px", borderRadius: "4px", letterSpacing: "0.04em" }}>IMDb</div>
               )}
@@ -574,10 +576,11 @@ function MovieGrid({ movies, onSelect, query }: { movies: MultiSearchMovie[]; on
                   m.year,
                   m.original_language ? languageLabel(m.original_language) : "",
                 ].filter(Boolean).join(" · ")}
-                {(m.imdb_rating || m.vote_average) ? (
-                  <span style={{ color: "var(--color-rating)", fontWeight: 700 }}>
-                    {" "}· ★ {(m.imdb_rating ?? m.vote_average)!.toFixed(1)}
-                  </span>
+                {m.imdb_rating ? (
+                  <>
+                    <span aria-hidden> · </span>
+                    <Score source="imdb" value={m.imdb_rating.toFixed(1)} size="sm" />
+                  </>
                 ) : null}
               </div>
             </div>

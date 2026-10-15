@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { parseTmdbId } from "@/lib/tmdb-server";
 import { guardPublicApi } from "@/lib/tmdb-guard";
 import { getFilmExtras, type FilmExtrasLookup } from "@/lib/film-extras-server";
-import type { FilmExtrasResponse } from "@/lib/film-extras-core";
+import type { ExtrasPart, FilmExtrasResponse } from "@/lib/film-extras-core";
 
 /**
  * Extra facts for one movie sheet: critic/audience scores (MDBList),
@@ -14,6 +14,10 @@ import type { FilmExtrasResponse } from "@/lib/film-extras-core";
  * a failed source (MDBList out of budget, Wikidata busy) for 10 minutes.
  * Every answer is 200 `{ extras }` except the abuse guard and a bad id; the
  * sheet treats anything but data as "no extras" and looks as it always did.
+ *
+ * `?part=scores` (MDBList: fast) and `?part=facts` (Wikidata + Wikipedia:
+ * a cold query can take seconds) let the sheet show the scores without
+ * waiting for the rest; no `part` gives both merged.
  */
 const CACHE_CONTROL: Record<FilmExtrasLookup["kind"], string> = {
   full: "public, s-maxage=43200, stale-while-revalidate=259200",
@@ -22,18 +26,22 @@ const CACHE_CONTROL: Record<FilmExtrasLookup["kind"], string> = {
 };
 
 /** One lookup per film at a time on this instance. */
-const inFlight = new Map<number, Promise<FilmExtrasLookup>>();
+const inFlight = new Map<string, Promise<FilmExtrasLookup>>();
 
 export async function GET(req: NextRequest): Promise<NextResponse<FilmExtrasResponse>> {
-  const blocked = guardPublicApi(req, "film");
+  // Facts never touch MDBList's budget, so only the scores half uses the tight bucket.
+  const blocked = guardPublicApi(req, req.nextUrl.searchParams.get("part") === "facts" ? "data" : "film");
   if (blocked) return NextResponse.json({ extras: null }, { status: blocked.status, headers: blocked.headers });
   const id = parseTmdbId(req.nextUrl.searchParams.get("id"));
   if (!id) return NextResponse.json({ extras: null }, { status: 400 });
 
-  let lookup = inFlight.get(id);
+  const partParam = req.nextUrl.searchParams.get("part");
+  const part: ExtrasPart | "all" = partParam === "scores" || partParam === "facts" ? partParam : "all";
+  const key = `${id}:${part}`;
+  let lookup = inFlight.get(key);
   if (!lookup) {
-    lookup = getFilmExtras(id).finally(() => inFlight.delete(id));
-    inFlight.set(id, lookup);
+    lookup = getFilmExtras(id, part).finally(() => inFlight.delete(key));
+    inFlight.set(key, lookup);
   }
   const { extras, kind } = await lookup;
   return NextResponse.json({ extras }, { headers: { "Cache-Control": CACHE_CONTROL[kind] } });

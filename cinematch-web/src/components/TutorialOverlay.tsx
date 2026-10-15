@@ -59,7 +59,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     id: "explore",
     label: "Explore",
-    description: "Live world catalog: Trending, Top Rated, Upcoming. No profile or preferences influence.",
+    description: "Live world catalog: Trending, Popular, Now Playing, Upcoming. No profile or preferences influence.",
     note: "",
     desktopSelector: '[data-tour="nav-explore"]',
     mobileSelector: '[data-tour="bottom-explore"]',
@@ -67,11 +67,11 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: "watchlist",
-    label: "Watchlist",
-    description: "Contains your watchlisted and rated movies.",
+    label: "Library",
+    description: "Everything you've rated or saved to watch later, in one place.",
     note: "",
     desktopSelector: '[data-tour="nav-watchlist"]',
-    mobileSelector: '[data-tour="bottom-watchlist"]',
+    mobileSelector: '[data-tour="bottom-library"]',
     icon: <IconBookmark />,
   },
   {

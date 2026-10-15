@@ -9,9 +9,13 @@ import Reveal from "@/components/ui/Reveal";
 import { pushBackHandler } from "@/lib/backStack";
 import type { TrailerVideo } from "@/app/api/tmdb-trailer/route";
 import { holdHeroTrailers, pauseHeroTrailers } from "@/lib/heroTrailerHold";
-import { fetchFilmExtras } from "@/lib/filmExtras";
+import { loadFilmExtras } from "@/lib/filmExtras";
 import type { FilmExtras } from "@/lib/film-extras-core";
-import { FilmAbout, FilmFacts, FilmLinks, FilmScoreBadges, FilmSeries } from "./FilmExtras";
+import { FilmAbout, FilmFacts, FilmScores, FilmSeries } from "./FilmExtras";
+import { AwardPill, Score } from "@/design-system/components/Score";
+import { useAward } from "@/lib/awards";
+import { useImdbRating } from "@/lib/imdbRatings";
+import { prefersReducedMotion, spring } from "@/lib/motion";
 
 const NOW_MS = new Date().getTime();
 
@@ -234,11 +238,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   useEffect(() => {
     const id = movie?.tmdb_id ?? movie?.id;
     if (!isOpen || !id || id <= 0) return;
-    let cancelled = false;
-    fetchFilmExtras(id).then((data) => {
-      if (!cancelled) setExtras({ forId: id, data });
-    });
-    return () => { cancelled = true; };
+    return loadFilmExtras(id, (data) => setExtras({ forId: id, data }));
   }, [movie?.id, movie?.tmdb_id, isOpen]);
 
   // Eagerly prefetch watch providers on modal open
@@ -481,13 +481,14 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
 
   // Hardcoded filter logic for "More Like This" based on the current movie
   let curatedSimilar = similar;
-  const currentRating = movie.imdb_rating || movie.vote_average || 0;
+  // IMDb-only quality policy: a TMDB average never decides what is shown.
+  const currentRating = imdbLive?.rating ?? movie.imdb_rating ?? 0;
   const isFamily = movie.genres?.some(g => g.toLowerCase() === 'family') || movie.primary_genre?.toLowerCase() === 'family';
   const MIN_SIMILAR = 10;
 
   if (currentRating >= 6.0) {
     const minR = 6.0;
-    const rated = curatedSimilar.filter((m) => (m.imdb_rating || m.vote_average || 0) >= minR);
+    const rated = curatedSimilar.filter((m) => (m.imdb_rating ?? 0) >= minR);
     if (rated.length >= MIN_SIMILAR) {
       curatedSimilar = rated;
     }
@@ -503,7 +504,9 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
     }
   }
 
-  const filteredSimilar = curatedSimilar;
+  // Films already in the series rail are not repeated in "More like this".
+  const seriesIds = new Set((extrasFor(extras, movie)?.series?.entries ?? []).map((e) => e.tmdbId));
+  const filteredSimilar = curatedSimilar.filter((m) => !seriesIds.has(m.tmdb_id ?? m.id));
 
   const poster = posterUrl(englishPosterPath || movie.poster_path, "w780");
   const bgImage = movie.backdrop_path
@@ -513,16 +516,16 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   const lang = movie.original_language ? languageLabel(movie.original_language) : "";
   const year = movie.year || "";
   const genres = movie.genres?.join(", ") || movie.primary_genre || "";
+  // IMDb only: a TMDB average is never shown in IMDb's place.
   const imdb = imdbLive?.rating != null
     ? imdbLive.rating.toFixed(1)
-    : movie.imdb_rating ? movie.imdb_rating.toFixed(1)
-      : movie.vote_average ? movie.vote_average.toFixed(1) : null;
+    : movie.imdb_rating ? movie.imdb_rating.toFixed(1) : null;
   const overview = movie.overview || "No overview available.";
 
   const effectiveMins =
-    movie.runtime ?? runtimeLive ?? (imdbLive?.runtime ? parseInt(imdbLive.runtime, 10) : null);
+    movie.runtime ?? runtimeLive ?? (imdbLive?.runtime ? parseInt(imdbLive.runtime, 10) : null) ?? extrasFor(extras, movie)?.runtime ?? null;
   const runtime = effectiveMins && effectiveMins > 0 ? `${Math.floor(effectiveMins / 60)}h ${effectiveMins % 60}m` : null;
-  const certification = certificationLive || movie.certification || null;
+  const certification = certificationLive || movie.certification || extrasFor(extras, movie)?.certification || null;
   const status = statusLive || movie.status || null;
   const isUpcoming =
     status === "Upcoming" ||
@@ -539,8 +542,11 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   const topPickColor = "var(--color-success)";
   const guessedCountry = userRegion ? (REGION_TO_COUNTRY[userRegion] ?? "US") : "US";
   const hasTmdb = (movie.tmdb_id ?? movie.id) > 0;
-  const filmExtras = extras && extras.forId === (movie.tmdb_id ?? movie.id) ? extras.data : null;
+  const filmExtras = extrasFor(extras, movie);
   const imdbId = movie.imdb_id || imdbLive?.imdb_id || null;
+  const scoresRow = (
+    <FilmScores imdb={imdb} imdbId={imdbId} imdbVotes={imdbLive?.votes ?? movie.imdb_votes ?? null} extras={filmExtras} />
+  );
 
   const whereToWatchIcon = (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -552,34 +558,30 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
 
   /* ── Metadata & Title ── */
 
+  // Separators via .tv-dots (shared with the show page): a "•" never hangs at
+  // the end of a wrapped line. Year and certification sit together.
   const metaLine = (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", color: "rgba(255, 255, 255, 0.7)", fontSize: "13.5px", fontWeight: 500 }}>
-      {isUpcoming ? (
-        <span style={{ padding: "2px 8px", borderRadius: "999px", background: "rgba(99, 102, 241, 0.25)", border: "1px solid rgba(99, 102, 241, 0.45)", color: "#a5b4fc", fontSize: "11px", fontWeight: 700 }}>
-          Upcoming {year ? `(${year})` : ""}
-        </span>
-      ) : year ? (
-        <span>{year}</span>
-      ) : null}
-
-      {certification && (
-        <span style={{ padding: "1px 6px", borderRadius: "4px", border: "1px solid rgba(255, 255, 255, 0.25)", fontSize: "11px", fontWeight: 600, color: "rgba(255, 255, 255, 0.85)" }}>
-          {certification}
-        </span>
-      )}
-
-      {lang && <span style={{ opacity: 0.4 }}>•</span>}
-      {lang && <span>{lang}</span>}
-
-      {runtime && <span style={{ opacity: 0.4 }}>•</span>}
-      {runtime && <span>{runtime}</span>}
-
-      {imdb && <span style={{ opacity: 0.4 }}>•</span>}
-      {imdb && (
-        <span style={{ color: "#facc15", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: "4px" }}>
-          ★ {imdb}
-        </span>
-      )}
+    <div className="tv-dots" style={{ color: "rgba(255, 255, 255, 0.7)", fontSize: "13.5px", fontWeight: 500 }}>
+      <div className="tv-dots-list">
+        {isUpcoming ? (
+          <span data-glue={certification ? "" : undefined}>
+            <span style={{ padding: "2px 8px", borderRadius: "999px", background: "rgba(255, 255, 255, 0.1)", border: "1px solid rgba(255, 255, 255, 0.22)", color: "#fff", fontSize: "11px", fontWeight: 700 }}>
+              Upcoming {year ? `(${year})` : ""}
+            </span>
+          </span>
+        ) : year ? (
+          <span data-glue={certification ? "" : undefined}>{year}</span>
+        ) : null}
+        {certification && (
+          <span>
+            <span style={{ padding: "1px 6px", borderRadius: "4px", border: "1px solid rgba(255, 255, 255, 0.25)", fontSize: "11px", fontWeight: 600, color: "rgba(255, 255, 255, 0.85)" }}>
+              {certification}
+            </span>
+          </span>
+        )}
+        {lang && <span>{lang}</span>}
+        {runtime && <span>{runtime}</span>}
+      </div>
     </div>
   );
 
@@ -809,151 +811,66 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   ) : null;
 
   /* ── Rate this movie buttons ── */
-  const rateCardButton = (
-    action: "love" | "like" | "dislike",
-    label: string,
-    color: string,
-    icon: React.ReactNode,
-  ) => {
+  // Rate: two compact rows. A segmented control for the three reactions (a
+  // white indicator springs to the chosen one), then Watchlist and a square
+  // Skip. It used to be three full-width rows in a narrow column.
+  const sheetId = movie.tmdb_id ?? movie.id;
+  const reaction = (action: "love" | "like" | "dislike", label: string, emoji: string) => {
     const isRated = userRating === action;
-    const buttonTitle = isRated
-      ? `Rated ${label} — click to remove`
-      : userRating
-      ? `Change rating to ${label}`
-      : `Rate ${label}`;
-
+    const title = isRated ? `Rated ${label} — tap to remove` : userRating ? `Change rating to ${label}` : `Rate ${label}`;
     return (
-      <button
-        onClick={() => handleActionClick(action)}
-        aria-label={buttonTitle}
-        aria-pressed={isRated}
-        title={buttonTitle}
-        style={{
-          flex: 1,
-          height: "46px",
-          borderRadius: "14px",
-          background: isRated ? "#ffffff" : "rgba(255, 255, 255, 0.08)",
-          border: isRated ? "1.5px solid #ffffff" : "1px solid rgba(255, 255, 255, 0.12)",
-          color: isRated ? "#0a0a0f" : color,
-          cursor: "pointer",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          boxShadow: isRated
-            ? "0 0 18px rgba(255, 255, 255, 0.45), 0 4px 12px rgba(0, 0, 0, 0.5)"
-            : "none",
-          transform: isRated ? "scale(1.04)" : "scale(1)",
-          transition: "background 0.2s ease, transform 0.15s ease, border-color 0.2s ease, box-shadow 0.2s ease",
-        }}
-        onPointerDown={(e) => { (e.currentTarget as HTMLElement).style.transform = isRated ? "scale(0.98)" : "scale(0.94)"; }}
-        onPointerUp={(e) => { (e.currentTarget as HTMLElement).style.transform = isRated ? "scale(1.04)" : ""; }}
-        onPointerLeave={(e) => { (e.currentTarget as HTMLElement).style.transform = isRated ? "scale(1.04)" : ""; }}
-      >
-        <motion.span
-          animate={{ scale: isRated ? 1.08 : 1 }}
-          transition={{ type: "spring", stiffness: 400, damping: 25 }}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            filter: isRated ? "drop-shadow(0 2px 4px rgba(0,0,0,0.25))" : undefined,
-          }}
-        >
-          {icon}
-        </motion.span>
+      <button type="button" onClick={() => handleActionClick(action)} aria-label={title} aria-pressed={isRated} title={title}>
+        {isRated && <motion.span layoutId={`rate-ind-${sheetId}`} className="rate-seg-ind" transition={spring.snappy} />}
+        <span className="rate-seg-emoji" aria-hidden>{emoji}</span>
       </button>
     );
   };
-
-  const pillAction = (
-    action: "watchlist" | "skip",
-    label: string,
-    doneLabel: string,
-    icon: React.ReactNode,
-    flex: number = 1,
-  ) => {
-    const isWatchlistAction = action === "watchlist";
-    const isActiveWatchlist = isWatchlistAction && isWatchlisted;
-
-    const displayLabel = isActiveWatchlist ? "Watchlisted" : label;
-    const buttonTitle = isActiveWatchlist
-      ? "Remove from watchlist"
-      : isWatchlistAction
-      ? "Add to watchlist"
-      : label;
-
-    const displayIcon = isActiveWatchlist ? (
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="#ffffff" stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-      </svg>
-    ) : icon;
-
-    return (
-      <button
-        onClick={() => handleActionClick(action)}
-        aria-label={buttonTitle}
-        aria-pressed={isActiveWatchlist}
-        title={buttonTitle}
-        style={{
-          flex,
-          minHeight: "42px",
-          padding: "0 14px",
-          whiteSpace: "nowrap",
-          borderRadius: "24px",
-          background: isActiveWatchlist ? "rgba(255, 255, 255, 0.18)" : "rgba(255, 255, 255, 0.08)",
-          border: isActiveWatchlist ? "1.5px solid rgba(255, 255, 255, 0.38)" : "1px solid rgba(255, 255, 255, 0.12)",
-          color: "#ffffff",
-          fontSize: "13px",
-          fontWeight: 600,
-          cursor: "pointer",
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: "7px",
-          boxShadow: isActiveWatchlist ? "0 2px 10px rgba(0, 0, 0, 0.4)" : "none",
-          transition: "background 0.15s, transform var(--dur-spring) var(--ease-spring), border-color 0.15s, box-shadow 0.15s",
-        }}
-        onPointerDown={(e) => { (e.currentTarget as HTMLElement).style.transform = "scale(0.95)"; }}
-        onPointerUp={(e) => { (e.currentTarget as HTMLElement).style.transform = ""; }}
-        onPointerLeave={(e) => { (e.currentTarget as HTMLElement).style.transform = ""; }}
-      >
-        <AnimatePresence mode="wait">
-          {!isWatchlistAction && successAction === action ? (
-            <motion.span key="done" initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.7, opacity: 0 }} style={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "var(--color-success)" }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-              {doneLabel}
-            </motion.span>
-          ) : (
-            <motion.span key={isActiveWatchlist ? "active" : "inactive"} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={{ display: "inline-flex", alignItems: "center", gap: "7px" }}>
-              {displayIcon}
-              {displayLabel}
-            </motion.span>
-          )}
-        </AnimatePresence>
-      </button>
-    );
-  };
-
-  // A size container: in a narrow rate column (desktop sheet at small window
-  // widths) the Watchlist / Skip pills stack instead of wrapping their labels.
+  const bookmarkIcon = (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill={isWatchlisted ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+    </svg>
+  );
   const rateSection = onAction ? (
-    <div className="detail-rate" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-      <h4 style={{ margin: "0 0 4px 0", fontSize: "11px", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "rgba(255, 255, 255, 0.5)" }}>
-        RATE THIS MOVIE
+    <div className="detail-rate">
+      <h4 style={{ margin: "0 0 2px 0", fontSize: "11px", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "rgba(255, 255, 255, 0.5)" }}>
+        Rate this movie
       </h4>
-      <div style={{ display: "flex", gap: "8px" }}>
-        {rateCardButton("love", "Love", "#30d158",
-          <span style={{ fontSize: "20px" }}>😍</span>)}
-        {rateCardButton("like", "Like", "#facc15",
-          <span style={{ fontSize: "20px" }}>😀</span>)}
-        {rateCardButton("dislike", "Dislike", "#ef4444",
-          <span style={{ fontSize: "20px" }}>🙁</span>)}
+      <div className="rate-seg" role="group" aria-label="Your rating">
+        {reaction("love", "Love", "😍")}
+        {reaction("like", "Like", "😀")}
+        {reaction("dislike", "Not for me", "🙁")}
       </div>
-      <div className="detail-rate-pills" style={{ display: "flex", gap: "8px" }}>
-        {pillAction("watchlist", "Add to Watchlist", "Added",
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" /></svg>, 1.35)}
-        {pillAction("skip", "Skip", "Skipped",
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>, 1)}
+      <div className="rate-row">
+        <button
+          type="button"
+          className="rate-btn rate-btn--grow"
+          onClick={() => handleActionClick("watchlist")}
+          aria-pressed={isWatchlisted}
+          title={isWatchlisted ? "Remove from watchlist" : "Add to watchlist"}
+        >
+          {bookmarkIcon}
+          <span>{isWatchlisted ? "Saved" : "Watchlist"}</span>
+        </button>
+        <button
+          type="button"
+          className="rate-btn rate-btn--icon"
+          onClick={() => handleActionClick("skip")}
+          aria-label="Skip — not interested right now"
+          title="Skip"
+        >
+          <AnimatePresence mode="wait" initial={false}>
+            {successAction === "skip" ? (
+              <motion.svg key="done" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }} aria-hidden>
+                <polyline points="20 6 9 17 4 12" />
+              </motion.svg>
+            ) : (
+              <motion.svg key="skip" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} aria-hidden>
+                <polygon points="5 4 15 12 5 20 5 4" fill="currentColor" />
+                <line x1="19" y1="5" x2="19" y2="19" />
+              </motion.svg>
+            )}
+          </AnimatePresence>
+        </button>
       </div>
     </div>
   ) : null;
@@ -1176,8 +1093,8 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
           {/* Backdrop overlay */}
           <motion.div
             initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: 0.28, ease: [0.25, 0.1, 0.25, 1] } }}
+            exit={{ opacity: 0, transition: { duration: 0.22, ease: [0.4, 0, 1, 1] } }}
             onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
             style={{
               position: "absolute", inset: 0,
@@ -1189,10 +1106,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
 
           {/* Modal Container */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 15 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 15 }}
-            transition={{ type: "spring", damping: 26, stiffness: 320 }}
+            {...sheetMotion(isMobile)}
             style={{
               position: "relative",
               width: isMobile ? "100%" : "92vw",
@@ -1338,8 +1252,8 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                     </div>
                   </div>
 
-                  {/* Critic & audience scores (display-only) */}
-                  <FilmScoreBadges extras={filmExtras} compact />
+                  {/* Ratings: IMDb first, always in the same place */}
+                  {scoresRow}
 
                   {/* Primary Action: Trailer Button */}
                   {trailerNode}
@@ -1401,13 +1315,15 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
 
                   {/* Synopsis / Overview */}
                   {overviewNode}
-                  <FilmAbout extras={filmExtras} />
 
                   {/* Why Recommended */}
                   {reasonNode}
 
                   {/* Rate / Interaction Section */}
                   {rateSection}
+
+                  {/* About this film (Wikipedia), under the rating */}
+                  <FilmAbout extras={filmExtras} />
 
                   {/* Directors & Writers */}
                   {creditsRow}
@@ -1421,8 +1337,6 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
 
                   {/* More Like This Carousel */}
                   {similarSection}
-
-                  <FilmLinks extras={filmExtras} imdbId={imdbId} />
                 </div>
               ) : (
 
@@ -1488,6 +1402,13 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                         )}
 
                       </div>
+
+                      {/* Facts under the poster (release, money, awards): the
+                          column used to end with the poster and leave a dead
+                          block beside the credits. */}
+                      <div style={{ marginTop: "24px" }}>
+                        <FilmFacts extras={filmExtras} sidebar />
+                      </div>
                     </div>
 
                     {/* Right Column: Title, Info, Trailer, Overview, Rate */}
@@ -1514,7 +1435,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                         {titleBlock}
                         {metaLine}
                         {genresRow && <div style={{ marginTop: "12px" }}>{genresRow}</div>}
-                        <FilmScoreBadges extras={filmExtras} />
+                        <div style={{ marginTop: "16px" }}>{scoresRow}</div>
                       </div>
 
                       {/* Middle grid: Trailer/Overview/Credits on left + Rate box on right with subtle divider line */}
@@ -1523,10 +1444,9 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
                           {trailerNode}
                           {overviewNode}
-                          <FilmAbout extras={filmExtras} />
+                          {!rateSection && <FilmAbout extras={filmExtras} scroll />}
                           {reasonNode}
                           {creditsRow}
-                          <FilmFacts extras={filmExtras} />
                         </div>
 
                         {/* Right sub-column: Rate box with subtle vertical divider line */}
@@ -1539,6 +1459,9 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                             justifyContent: "flex-start",
                           }}>
                             {rateSection}
+                            <div style={{ marginTop: "28px" }}>
+                              <FilmAbout extras={filmExtras} scroll />
+                            </div>
                           </div>
                         )}
                       </div>
@@ -1597,8 +1520,6 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
 
                     {/* More Like This Section (full width) */}
                     {similarSection}
-
-                    <FilmLinks extras={filmExtras} imdbId={imdbId} />
                   </div>
                 </div>
               )}
@@ -1853,10 +1774,48 @@ export function TrailerOverlay({
 }
 
 /* ── Similar Movie Mini-Card ─────────────────────── */
+/** The extras answer, when it is for this movie (a late answer for the previous one is ignored). */
+function extrasFor(extras: { forId: number; data: FilmExtras | null } | null, movie: DetailMovie | null): FilmExtras | null {
+  if (!extras || !movie) return null;
+  return extras.forId === (movie.tmdb_id ?? movie.id) ? extras.data : null;
+}
+
+/**
+ * Open/close on springs, opacity on a short tween (springs overshoot
+ * opacity). Phones: the sheet rises from the bottom edge and drops back
+ * (smooth spring in, snappy out). Wider screens: it grows out of the page
+ * (scale 0.94 → 1 with a small lift) and settles back faster on close.
+ * Reduced motion: a plain cross-fade.
+ */
+function sheetMotion(isMobile: boolean) {
+  if (prefersReducedMotion()) {
+    return {
+      initial: { opacity: 0 },
+      animate: { opacity: 1, transition: { duration: 0.2 } },
+      exit: { opacity: 0, transition: { duration: 0.15 } },
+    };
+  }
+  if (isMobile) {
+    return {
+      initial: { y: "100%" },
+      animate: { y: 0, transition: spring.smooth },
+      exit: { y: "100%", transition: { ...spring.snappy, stiffness: 520 } },
+    };
+  }
+  return {
+    initial: { opacity: 0, scale: 0.94, y: 28 },
+    animate: { opacity: 1, scale: 1, y: 0, transition: { ...spring.smooth, opacity: { duration: 0.18, ease: "easeOut" } } },
+    exit: { opacity: 0, scale: 0.97, y: 14, transition: { ...spring.snappy, opacity: { duration: 0.16, ease: "easeIn" } } },
+  };
+}
+
 function SimilarCard({ movie, onClick }: { movie: Recommendation; onClick: () => void }) {
   const fallbackSrc = "/poster_placeholder.svg";
   const initialSrc = movie.poster_path ? posterUrl(movie.poster_path, "w185") : fallbackSrc;
   const [imgSrc, setImgSrc] = useState(initialSrc);
+  const tmdbId = movie.tmdb_id ?? movie.id;
+  const imdb = useImdbRating(tmdbId, movie.imdb_rating);
+  const award = useAward(tmdbId);
 
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect */
@@ -1901,24 +1860,7 @@ function SimilarCard({ movie, onClick }: { movie: Recommendation; onClick: () =>
             if (imgSrc !== fallbackSrc) setImgSrc(fallbackSrc);
           }}
         />
-        {movie.imdb_rating && (
-          <div
-            style={{
-              position: "absolute",
-              bottom: "5px",
-              left: "5px",
-              background: "rgba(0,0,0,0.75)",
-              backdropFilter: "blur(4px)",
-              borderRadius: "5px",
-              padding: "2px 5px",
-              fontSize: "9px",
-              fontWeight: 700,
-              color: "var(--color-rating)",
-            }}
-          >
-            {movie.imdb_rating.toFixed(1)}
-          </div>
-        )}
+        {award && <AwardPill award={award.award} year={award.year} />}
       </div>
       <p
         style={{
@@ -1936,8 +1878,10 @@ function SimilarCard({ movie, onClick }: { movie: Recommendation; onClick: () =>
       >
         {movie.title}
       </p>
-      {movie.year && (
-        <p style={{ margin: "2px 0 0", fontSize: "9px", color: "var(--color-text-muted)" }}>
+      {(imdb || movie.year) && (
+        <p className="similar-card-meta">
+          {imdb && <Score source="imdb" value={imdb} size="sm" />}
+          {imdb && movie.year && <span aria-hidden> · </span>}
           {movie.year}
         </p>
       )}

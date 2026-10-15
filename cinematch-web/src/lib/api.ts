@@ -1196,10 +1196,14 @@ export async function apiExplore(
   with_genres?: string,
   sort_by?: string,
   /** Titles per page: 20 (TMDB's own) or 40. */
-  perPage: 20 | 40 = 20
+  perPage: 20 | 40 = 20,
+  /** Release-year range (either side open). */
+  years: { from?: number; to?: number } = {}
 ): Promise<ExploreResponse> {
   const params = new URLSearchParams({ category, page: String(page) });
   if (perPage !== 20) params.set("per_page", String(perPage));
+  if (years.from) params.set("year_from", String(years.from));
+  if (years.to) params.set("year_to", String(years.to));
   if (region) params.set("region", region);
   if (with_original_language) params.set("with_original_language", with_original_language);
   if (with_genres) params.set("with_genres", with_genres);

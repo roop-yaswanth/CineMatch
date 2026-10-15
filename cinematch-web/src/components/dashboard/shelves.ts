@@ -791,3 +791,62 @@ export function buildShelves(
 
   return { heroMovies, shelves };
 }
+
+/* ── Award winners rail ───────────────────────────────────────────────────
+ * Not from the recommender: the newest Best Picture / Palme d'Or / Golden
+ * Lion / National Film Award winners (Wikidata via /api/film/awards). Films
+ * in the user's languages lead, then the rest by award year; titles already
+ * rated are skipped. It is one rail among many, so the "70% of stacks from
+ * preferred languages" rule still holds. */
+
+export interface AwardRailItem {
+  tmdb_id: number;
+  title: string;
+  year?: number;
+  release_date: string | null;
+  poster_path?: string;
+  backdrop_path?: string;
+  overview?: string;
+  original_language?: string;
+  runtime?: number | null;
+  genres: string[];
+  primary_genre?: string;
+  award_year: number | null;
+}
+
+const AWARD_VISIBLE = 20;
+
+export function buildAwardShelf(
+  items: AwardRailItem[],
+  preferences: RecommendationPreferences,
+  seenIds?: Set<number>
+): Shelf | null {
+  const langs = new Set(preferences.languages.map((l) => l.toLowerCase()));
+  const fresh = items.filter((m) => !seenIds?.has(m.tmdb_id));
+  const mine = fresh.filter((m) => m.original_language && langs.has(m.original_language));
+  const rest = fresh.filter((m) => !(m.original_language && langs.has(m.original_language)));
+  const movies: Recommendation[] = [...mine, ...rest].map((m) => ({
+    id: m.tmdb_id,
+    tmdb_id: m.tmdb_id,
+    title: m.title,
+    year: m.year,
+    release_date: m.release_date,
+    poster_path: m.poster_path,
+    backdrop_path: m.backdrop_path,
+    overview: m.overview,
+    original_language: m.original_language,
+    runtime: m.runtime ?? undefined,
+    genres: m.genres,
+    primary_genre: m.primary_genre,
+  }));
+  if (movies.length < 6) return null;
+  return {
+    id: "award-winners",
+    eyebrow: "Acclaimed",
+    title: "Award winners",
+    subtitle: "Best Picture, Palme d'Or, Golden Lion and National Film Award winners",
+    variant: "poster",
+    movies: movies.slice(0, AWARD_VISIBLE),
+    fullMovies: movies,
+  };
+}

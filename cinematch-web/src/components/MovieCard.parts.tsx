@@ -2,6 +2,7 @@
 
 import { memo } from "react";
 import { mergeStyles, badgeStyles, typographyStyles } from "@/design-system/utils/styles";
+import { Score } from "@/design-system/components/Score";
 import { languageLabel, type Movie, type Recommendation, type ExploreMovie } from "@/lib/api";
 
 type MovieLike = Movie | Recommendation | ExploreMovie;
@@ -88,41 +89,6 @@ export const StatusBadge = memo(function StatusBadge({ movie }: StatusBadgeProps
 
 StatusBadge.displayName = "StatusBadge";
 
-interface RatingBadgeProps {
-  score: string | number;
-  size?: "sm" | "md";
-}
-
-export const RatingBadge = memo(function RatingBadge({ score, size = "sm" }: RatingBadgeProps) {
-  const style = mergeStyles(
-    {
-      position: "absolute",
-      top: size === "sm" ? 6 : 8,
-      right: size === "sm" ? 6 : 8,
-      zIndex: 3,
-      display: "inline-flex",
-      alignItems: "center",
-      gap: size === "sm" ? 2 : 3,
-      padding: size === "sm" ? "2px 6px" : "3px 7px",
-      borderRadius: size === "sm" ? 6 : 7,
-      background: "rgba(0, 0, 0, 0.55)",
-      backdropFilter: "blur(8px)",
-      WebkitBackdropFilter: "blur(8px)",
-      color: "var(--color-rating)",
-      fontSize: size === "sm" ? 9 : 10,
-      fontWeight: 700,
-      lineHeight: 1.4,
-      whiteSpace: "nowrap",
-      letterSpacing: "0.01em",
-      pointerEvents: "none",
-    }
-  );
-
-  return <span style={style}>★ {score}</span>;
-});
-
-RatingBadge.displayName = "RatingBadge";
-
 interface PosterInfoProps {
   movie: MovieLike;
   showFullDate?: boolean;
@@ -208,11 +174,7 @@ export const CardCaption = memo(function CardCaption({ movie, rating }: CardCapt
     <div className="card-caption">
       <p className="card-caption-title" title={movie.title}>{movie.title}</p>
       <p className="card-caption-sub">
-        {rating && (
-          <span className="card-caption-rating">
-            <span aria-hidden="true">★</span> {rating}
-          </span>
-        )}
+        {rating && <Score source="imdb" value={rating} size="sm" />}
         {parts.map((p, i) => (
           <span key={p.key} className={p.className}>
             {(i > 0 || rating) && <span aria-hidden="true"> · </span>}

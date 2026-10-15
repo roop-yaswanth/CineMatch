@@ -85,36 +85,4 @@ export function StatusBadge({ type, size = "xs", className, style, children, ...
   return <span className={className} style={combinedStyle} {...props}>{children || statusLabels[type]}</span>;
 }
 
-export interface RatingBadgeProps extends HTMLAttributes<HTMLSpanElement> {
-  score: string | number;
-  size?: "sm" | "md";
-}
-
-export function RatingBadge({ score, size = "sm", className, style, ...props }: RatingBadgeProps) {
-  const combinedStyle = mergeStyles(
-    {
-      position: "absolute",
-      top: 8,
-      right: 8,
-      zIndex: 3,
-      display: "inline-flex",
-      alignItems: "center",
-      gap: 3,
-      padding: size === "sm" ? "2px 6px" : "3px 7px",
-      borderRadius: size === "sm" ? 6 : 7,
-      background: "rgba(0, 0, 0, 0.55)",
-      backdropFilter: "blur(8px)",
-      WebkitBackdropFilter: "blur(8px)",
-      color: "var(--color-rating)",
-      fontSize: size === "sm" ? 9 : 10,
-      fontWeight: 700,
-      lineHeight: 1.4,
-      whiteSpace: "nowrap",
-      letterSpacing: "0.01em",
-      pointerEvents: "none",
-    },
-    style
-  );
-
-  return <span className={className} style={combinedStyle} {...props}>★ {score}</span>;
-}
+// Scores: see ./Score.tsx (IMDb / Rotten Tomatoes / Letterboxd marks).

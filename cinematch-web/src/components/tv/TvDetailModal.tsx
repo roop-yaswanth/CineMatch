@@ -24,8 +24,10 @@ import { TrailerOverlay, defaultTrailer, type DetailMovie } from "@/components/m
 import type { TrailerVideo } from "@/app/api/tmdb-trailer/route";
 import { PersonDetailOverlay } from "@/components/modals/PersonDetailOverlay";
 import { tvmazeNextView, type TvmazeNext } from "@/lib/tvmaze-core";
+import { ScoreRow } from "@/design-system/components/Score";
 import { animeFacts, choiceEpisodes, fansAlsoWatch, looksLikeAnime, matchEpisodeLinks, pickerSeasonCount, reconcileNext, seasonChoices, type AnimeShowData } from "@/lib/anilist-core";
-import { AnimeBadges, AnimeCharacters, AnimeNextEpisode, AnimeRail } from "@/components/tv/AnimeBits";
+import { AnimeBadges, AnimeCharacters, AnimeRail } from "@/components/tv/AnimeBits";
+import { NextEpisodeCard, ScheduledNextEpisode } from "@/components/tv/NextEpisode";
 
 /** Episodes shown before "Show all": long anime seasons run past 100. */
 const EPISODE_PAGE = 24;
@@ -81,8 +83,9 @@ function yearsLabel(show: TvShowDetails): string | null {
   return to && to !== from ? `${from}–${to}` : String(from);
 }
 
+/** Short status words for the chip ("Returning Series" says less than "Ongoing"). */
 const STATUS_LABEL: Record<string, string> = {
-  "Returning Series": "Returning series",
+  "Returning Series": "Ongoing",
   Ended: "Ended",
   Canceled: "Cancelled",
   "In Production": "In production",
@@ -480,11 +483,6 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
     }
     const len = formatMinutes(show.episode_runtime);
     if (len) metaBits.push(<span key="r">{len} per episode</span>);
-    if (imdbRating != null) {
-      metaBits.push(
-        <span key="i" style={{ color: "#facc15", fontWeight: 700 }}>★ {imdbRating.toFixed(1)}</span>
-      );
-    }
     if (animeData?.score != null) {
       metaBits.push(
         <span key="a" title="AniList users' average score">AniList {animeData.score}%</span>
@@ -519,7 +517,7 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   const titleBlock = (
     <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-        <span className="tv-kind-chip">TV series</span>
+        <span className="tv-kind-chip">TV</span>
         {statusChip}
       </div>
       {show?.logo_path ? (
@@ -537,13 +535,24 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
     </div>
   );
 
-  const genresRow = show && show.genres.length > 0 ? (
-    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-      {show.genres.map((g) => (
-        <span key={g} style={{ padding: isMobile ? "3px 11px" : "4px 12px", borderRadius: "999px", background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.12)", fontSize: "12px", fontWeight: 500, color: "rgba(255,255,255,0.85)" }}>
-          {g}
-        </span>
-      ))}
+  // Genres, then the ratings row (IMDb, same system as the movie sheet).
+  const genresRow = show && (show.genres.length > 0 || imdbRating != null) ? (
+    <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+      {show.genres.length > 0 && (
+        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+          {show.genres.map((g) => (
+            <span key={g} style={{ padding: isMobile ? "3px 11px" : "4px 12px", borderRadius: "999px", background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.12)", fontSize: "12px", fontWeight: 500, color: "rgba(255,255,255,0.85)" }}>
+              {g}
+            </span>
+          ))}
+        </div>
+      )}
+      {imdbRating != null && (
+        <ScoreRow
+          size="lg"
+          scores={[{ source: "imdb", value: imdbRating.toFixed(1), href: imdbId ? `https://www.imdb.com/title/${imdbId}/` : null }]}
+        />
+      )}
     </div>
   ) : null;
 
@@ -647,20 +656,14 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
   const next = show?.next_episode;
   const nextView = show && animeData ? reconcileNext(show, animeData, choices, animeAt) : null;
   const tmdbNextNode = next ? (
-    <div className="tv-next">
-      <span className="tv-next-label">Next episode</span>
-      <span className="tv-next-title">
-        S{next.season_number} · E{next.episode_number}{next.name ? ` — ${next.name}` : ""}
-      </span>
-      <span className="tv-next-date">{next.air_date ? `Airs ${formatDay(next.air_date)}` : "Air date TBA"}</span>
-    </div>
+    <NextEpisodeCard label={`S${next.season_number} · E${next.episode_number}`} name={next.name} day={parseDay(next.air_date)} />
   ) : null;
   // AniList's timed block; TMDB's again once every scheduled airing has passed.
   const tvmazeView = show && tvmazeData ? tvmazeNextView(tvmazeData.data, show.next_episode, show.last_episode, tvmazeData.at) : null;
   const nextNode = nextView ? (
-    <AnimeNextEpisode view={nextView} fallback={tmdbNextNode} />
+    <ScheduledNextEpisode view={nextView} fallback={tmdbNextNode} />
   ) : tvmazeView ? (
-    <AnimeNextEpisode view={tvmazeView} fallback={tmdbNextNode} source={tvmazeData?.data?.url ? { label: "TVmaze", url: tvmazeData.data.url } : undefined} />
+    <ScheduledNextEpisode view={tvmazeView} fallback={tmdbNextNode} source={tvmazeData?.data?.url ? { label: "TVmaze", url: tvmazeData.data.url } : undefined} />
   ) : (
     tmdbNextNode
   );

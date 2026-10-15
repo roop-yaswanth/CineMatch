@@ -1,13 +1,15 @@
 /**
  * Server side of the movie sheet's extra facts (/api/film/extras) and the
- * Explore award shelves (/api/film/awards). Decisions live in
- * lib/film-extras-core.ts; this file only fetches.
+ * award winners (/api/film/awards: the poster-pill index and the dashboard
+ * rail). Decisions live in lib/film-extras-core.ts; this file only fetches.
  *
- * - MDBList (scores): MDB_LIST_API key, 1,000 requests a day for the whole
- *   site. Answers are kept 24 h per film; when the day's budget is nearly
- *   spent (x-ratelimit-remaining) or MDBList answers 429, calls pause until
- *   its reset time and the sheet falls back to what it always showed (our
- *   own IMDb rating, plus Wikidata's links to the review sites).
+ * - MDBList (scores, budget/revenue, release dates, certification): one
+ *   request per film, MDB_LIST_API key, 1,000 requests a day for the whole
+ *   site. Answers are kept 24 h per film in the shared data cache, so a film
+ *   costs at most one request a day however many people open it. When the
+ *   day's budget is nearly spent (x-ratelimit-remaining) or MDBList answers
+ *   429, calls pause until its reset time and the sheet shows our own IMDb
+ *   rating alone, in the same place (Wikidata fills box office and budget).
  * - Wikidata (SPARQL) and Wikipedia (REST page summary): no key; both ask
  *   for a descriptive User-Agent. Answers are kept 3 days (award
  *   winner lists too).
@@ -20,26 +22,37 @@
 import { unstable_cache } from "next/cache";
 
 import {
-  AWARD_SHELVES,
+  AWARD_KEYS,
   SERIES_MAX,
   awardWinnersQuery,
+  buildAwardIndex,
   filmFactsQuery,
+  emptyExtras,
   hasAnyExtras,
+  mergeExtras,
+  pickSeries,
   readAwardWinners,
   readFilmFacts,
-  readMdbScores,
+  readMdbMovie,
   readSeries,
+  readSeriesSizes,
   readWikiSummary,
   seriesQuery,
-  type AwardShelfId,
+  seriesSizesQuery,
+  type AwardIndex,
+  type AwardKey,
+  type AwardWinner,
+  type ExtrasPart,
   type FilmExtras,
-  type FilmScore,
   type FilmSeriesEntry,
+  type MdbFacts,
   type RawMdbMovie,
   type RawWikiSummary,
 } from "@/lib/film-extras-core";
 
 const TIMEOUT_MS = 6000;
+/** Cold SPARQL runs take a few seconds (cached for days after). */
+const SPARQL_TIMEOUT_MS = 12000;
 const MDB_TTL_S = 24 * 60 * 60;
 const WIKI_TTL_S = 3 * 24 * 60 * 60;
 const TMDB_TTL_S = 7 * 24 * 60 * 60;
@@ -57,10 +70,10 @@ const disabled = () => process.env.FILM_EXTRAS_DISABLED === "1";
 /** Distinguishes "upstream failed" (cache briefly) from "nothing there". */
 class UpstreamError extends Error {}
 
-async function getJson(url: string, init: RequestInit = {}): Promise<{ status: number; headers: Headers; body: unknown }> {
+async function getJson(url: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS): Promise<{ status: number; headers: Headers; body: unknown }> {
   let res: Response;
   try {
-    res = await fetch(url, { ...init, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    res = await fetch(url, { ...init, cache: "no-store", signal: AbortSignal.timeout(timeoutMs) });
   } catch (err) {
     throw new UpstreamError(String(err));
   }
@@ -81,9 +94,11 @@ const cachedSparql = unstable_cache(
   async (query: string): Promise<unknown> => {
     if (Date.now() < wikidataPausedUntil) throw new UpstreamError("Wikidata paused");
     const url = `https://query.wikidata.org/sparql?query=${encodeURIComponent(query)}`;
-    const { status, headers, body } = await getJson(url, {
-      headers: { ...WIKI_HEADERS, Accept: "application/sparql-results+json" },
-    });
+    const { status, headers, body } = await getJson(
+      url,
+      { headers: { ...WIKI_HEADERS, Accept: "application/sparql-results+json" } },
+      SPARQL_TIMEOUT_MS
+    );
     if (status === 429) {
       const after = Number(headers.get("retry-after"));
       wikidataPausedUntil = Date.now() + (Number.isFinite(after) && after > 0 ? after : 60) * 1000;
@@ -139,12 +154,12 @@ const cachedMdb = unstable_cache(
   { revalidate: MDB_TTL_S }
 );
 
-async function mdbScores(tmdbId: number): Promise<{ scores: FilmScore[]; ok: boolean }> {
-  if (!MDB_KEY || process.env.MDBLIST_DISABLED === "1") return { scores: [], ok: true };
+async function mdbFacts(tmdbId: number): Promise<{ facts: MdbFacts | null; ok: boolean }> {
+  if (!MDB_KEY || process.env.MDBLIST_DISABLED === "1") return { facts: null, ok: true };
   try {
-    return { scores: readMdbScores(await cachedMdb(tmdbId), tmdbId), ok: true };
+    return { facts: readMdbMovie(await cachedMdb(tmdbId), tmdbId), ok: true };
   } catch {
-    return { scores: [], ok: false };
+    return { facts: null, ok: false };
   }
 }
 
@@ -251,20 +266,44 @@ async function seriesEntries(seriesQid: string, tmdbId: number): Promise<{ order
   return { order, entries };
 }
 
-export async function getFilmExtras(tmdbId: number): Promise<FilmExtrasLookup> {
-  if (disabled()) return { extras: null, kind: "none" };
-  let partial = false;
+/** The film's series, chosen among its candidates (see pickSeries). */
+async function chooseSeries(facts: NonNullable<ReturnType<typeof readFilmFacts>>, tmdbId: number) {
+  const cands = facts.seriesCandidates;
+  if (cands.length === 0) return null;
+  const [sizesAnswer, title] = await Promise.all([
+    cachedSparql(seriesSizesQuery(cands.map((c) => c.qid))),
+    facts.title ? Promise.resolve(facts.title) : tmdbBrief(tmdbId).then((b) => b?.title ?? null),
+  ]);
+  return pickSeries(cands, readSeriesSizes(sizesAnswer), title);
+}
 
-  const [mdb, factsAnswer] = await Promise.all([
-    mdbScores(tmdbId),
-    cachedSparql(filmFactsQuery(tmdbId)).catch(() => {
+/** MDBList's half: scores, money, release dates, runtime, certification. */
+async function scoresPart(tmdbId: number): Promise<{ extras: FilmExtras; partial: boolean }> {
+  const mdb = await mdbFacts(tmdbId);
+  const f = mdb.facts;
+  return {
+    extras: {
+      ...emptyExtras(),
+      scores: f?.scores ?? [],
+      boxOffice: f?.revenue ?? null,
+      budget: f?.budget ?? null,
+      release: f?.release ?? null,
+      runtime: f?.runtime ?? null,
+      certification: f?.certification ?? null,
+    },
+    partial: !mdb.ok,
+  };
+}
+
+/** Wikidata's and Wikipedia's half: about, awards, series, money fallback, links. */
+async function factsPart(tmdbId: number): Promise<{ extras: FilmExtras; partial: boolean }> {
+  let partial = false;
+  const facts = await cachedSparql(filmFactsQuery(tmdbId))
+    .then(readFilmFacts)
+    .catch(() => {
       partial = true;
       return null;
-    }),
-  ]);
-  if (!mdb.ok) partial = true;
-  const facts = factsAnswer ? readFilmFacts(factsAnswer) : null;
-
+    });
   const [about, series] = await Promise.all([
     facts?.enwikiTitle
       ? cachedWikiSummary(facts.enwikiTitle)
@@ -274,55 +313,95 @@ export async function getFilmExtras(tmdbId: number): Promise<FilmExtrasLookup> {
             return null;
           })
       : null,
-    facts?.series
-      ? seriesEntries(facts.series.qid, tmdbId).catch(() => {
-          partial = true;
-          return null;
-        })
+    facts
+      ? chooseSeries(facts, tmdbId)
+          .then(async (picked) => {
+            if (!picked) return null;
+            const found = await seriesEntries(picked.qid, tmdbId);
+            return found ? { name: picked.name, ...found } : null;
+          })
+          .catch(() => {
+            partial = true;
+            return null;
+          })
       : null,
   ]);
-
-  // Links: Wikidata's ids, then any review site only MDBList knows.
-  const links = [...(facts?.links ?? [])];
-  for (const s of mdb.scores) {
-    const site = s.source === "tomatoes" || s.source === "popcorn" ? "rottentomatoes" : s.source;
-    if (!s.url || links.some((l) => l.site === site)) continue;
-    const label = site === "rottentomatoes" ? "Rotten Tomatoes" : site === "metacritic" ? "Metacritic" : site === "letterboxd" ? "Letterboxd" : "Trakt";
-    links.push({ site, label, url: s.url });
-  }
-
-  const extras: FilmExtras = {
-    scores: mdb.scores,
-    about,
-    awards: facts?.awards ?? null,
-    boxOffice: facts?.boxOffice ?? null,
-    budget: facts?.budget ?? null,
-    series: facts?.series && series ? { name: facts.series.name, ...series } : null,
-    links,
+  return {
+    extras: {
+      ...emptyExtras(),
+      about,
+      awards: facts?.awards ?? null,
+      boxOffice: facts?.boxOffice ?? null,
+      budget: facts?.budget ?? null,
+      series,
+      links: facts?.links ?? [],
+    },
+    partial,
   };
-  if (!hasAnyExtras(extras)) return { extras: null, kind: partial ? "partial" : "none" };
+}
+
+/**
+ * One half of the extras (the sheet asks for both at once, so MDBList's
+ * fast scores never wait on a slow Wikidata query), or both merged.
+ */
+export async function getFilmExtras(tmdbId: number, part: ExtrasPart | "all" = "all"): Promise<FilmExtrasLookup> {
+  if (disabled()) return { extras: null, kind: "none" };
+  const [sc, fa] = await Promise.all([
+    part === "facts" ? null : scoresPart(tmdbId),
+    part === "scores" ? null : factsPart(tmdbId),
+  ]);
+  const partial = !!sc?.partial || !!fa?.partial;
+  const extras = part === "scores" ? sc!.extras : part === "facts" ? fa!.extras : mergeExtras(sc!.extras, fa!.extras);
+  if (!extras || !hasAnyExtras(extras)) return { extras: null, kind: partial ? "partial" : "none" };
   return { extras, kind: partial ? "partial" : "full" };
 }
 
-/* ── Award shelves ────────────────────────────────────────────────────── */
+/* ── Award winners ────────────────────────────────────────────────────── */
 
-export interface AwardShelfMovie extends TmdbBrief {
-  tmdb_id: number;
-  award_year: number | null;
-}
-
-/** null when Wikidata failed (the route caches that briefly). */
-export async function getAwardShelf(id: AwardShelfId): Promise<AwardShelfMovie[] | null> {
-  if (disabled() || !AWARD_SHELVES[id]) return null;
-  let winners;
+/** Every award's winners; null when Wikidata failed for any of them. */
+async function allWinners(): Promise<Array<{ key: AwardKey; winners: AwardWinner[] }> | null> {
   try {
-    winners = readAwardWinners(await cachedSparql(awardWinnersQuery(id)));
+    return await Promise.all(
+      AWARD_KEYS.map(async (key) => ({ key, winners: readAwardWinners(await cachedSparql(awardWinnersQuery(key))) }))
+    );
   } catch {
     return null;
   }
-  const briefs = await mapLimit(winners, 8, (w) => tmdbBrief(w.tmdbId));
-  return winners.flatMap((w, i) => {
+}
+
+/** TMDB id → award, for the pill on every poster. Ids only, no TMDB calls. */
+export async function getAwardIndex(): Promise<AwardIndex | null> {
+  if (disabled()) return {};
+  const lists = await allWinners();
+  return lists ? buildAwardIndex(lists) : null;
+}
+
+export interface AwardRailMovie extends TmdbBrief {
+  tmdb_id: number;
+  award: AwardKey;
+  award_year: number | null;
+}
+
+/** How many winners the dashboard rail gets (newest first across awards). */
+const RAIL_SIZE = 60;
+
+/**
+ * The dashboard's "Award winners" rail: the newest winners across all the
+ * awards, each once (its highest award), with TMDB artwork. null when
+ * Wikidata failed.
+ */
+export async function getAwardRail(): Promise<AwardRailMovie[] | null> {
+  if (disabled()) return [];
+  const lists = await allWinners();
+  if (!lists) return null;
+  const index = buildAwardIndex(lists);
+  const newest = Object.entries(index)
+    .map(([id, v]) => ({ tmdbId: Number(id), ...v }))
+    .sort((a, b) => (b.year ?? -Infinity) - (a.year ?? -Infinity) || AWARD_KEYS.indexOf(a.award) - AWARD_KEYS.indexOf(b.award))
+    .slice(0, RAIL_SIZE);
+  const briefs = await mapLimit(newest, 8, (w) => tmdbBrief(w.tmdbId));
+  return newest.flatMap((w, i) => {
     const b = briefs[i];
-    return b ? [{ ...b, tmdb_id: b.id, award_year: w.awardYear }] : [];
+    return b ? [{ ...b, tmdb_id: b.id, award: w.award, award_year: w.year }] : [];
   });
 }
