@@ -163,6 +163,15 @@ export default function RecommendationsView({
     []
   );
 
+  // Stable callbacks for the "See all" overlay (it must never get a new one
+  // per render; see its back-handler comment). The award collection is
+  // complete as listed: no infinite scroll into ordinary recommendations.
+  const closeCollection = useCallback(() => setActiveCollection(null), [setActiveCollection]);
+  const loadMoreActiveCollection = useCallback(
+    () => (activeCollection ? loadMoreForCollection(activeCollection) : Promise.resolve(null)),
+    [activeCollection, loadMoreForCollection]
+  );
+
   const openShelfCollection = useCallback((shelf: Shelf) => {
     setActiveCollection({
       id: shelf.id,
@@ -396,10 +405,10 @@ export default function RecommendationsView({
           <CollectionOverlay
             key={"collection-" + activeCollection.id}
             collection={activeCollection}
-            onBack={() => setActiveCollection(null)}
+            onBack={closeCollection}
             onMovieClick={openMovieDetail}
             onQuickAction={handleQuickAction}
-            onLoadMore={() => loadMoreForCollection(activeCollection)}
+            onLoadMore={activeCollection.id === "award-winners" ? undefined : loadMoreActiveCollection}
             seenIds={seenMovieIds}
           />
         )}

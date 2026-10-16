@@ -116,10 +116,15 @@ export default function CollectionOverlay({ collection, onBack, onMovieClick, on
 
   // Centralized back-handler: back swipe/button closes this overlay without
   // conflicting with MovieDetailModal's own handler (they share one listener).
+  // Registered ONCE, calling the latest onBack through a ref: each
+  // registration pushes a history entry, which re-renders the dashboard in
+  // the App Router, which used to hand us a new onBack, re-register, push
+  // again... until React gave up (error #185) and the dashboard crashed.
+  const onBackRef = useRef(onBack);
   useEffect(() => {
-    const cleanup = pushBackHandler(onBack);
-    return cleanup;
+    onBackRef.current = onBack;
   }, [onBack]);
+  useEffect(() => pushBackHandler(() => onBackRef.current()), []);
 
   const content = (
     <motion.div

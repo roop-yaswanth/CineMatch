@@ -308,9 +308,15 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
     return () => clearTimeout(timeout);
   }, [active, ready, mounted, post]);
 
+  // Report only real changes: the parent passes a new callback each render,
+  // and re-reporting on every render fed a render loop (React error #185).
+  const onPlayingChangeRef = useRef(onPlayingChange);
   useEffect(() => {
-    onPlayingChange(mounted && active && playing);
-  }, [mounted, active, playing, onPlayingChange]);
+    onPlayingChangeRef.current = onPlayingChange;
+  }, [onPlayingChange]);
+  useEffect(() => {
+    onPlayingChangeRef.current(mounted && active && playing);
+  }, [mounted, active, playing]);
 
   // Mute / unmute through the player API (no reload, no re-buffer). Only
   // the showing slide's player is ever unmuted.
