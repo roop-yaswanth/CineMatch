@@ -12,6 +12,7 @@ import { holdHeroTrailers, pauseHeroTrailers } from "@/lib/heroTrailerHold";
 import { loadFilmExtras } from "@/lib/filmExtras";
 import type { FilmExtras } from "@/lib/film-extras-core";
 import { FilmAbout, FilmFacts, FilmScores, FilmSeries } from "./FilmExtras";
+import { useBalancedSheet, type SheetSlot } from "./useBalancedSheet";
 import { AwardPill, Score } from "@/design-system/components/Score";
 import { useAward } from "@/lib/awards";
 import { useImdbRating } from "@/lib/imdbRatings";
@@ -90,6 +91,29 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   // Rate tray: hover/focus opens it on desktop (CSS); a tap toggles this.
   const [rateOpen, setRateOpen] = useState(false);
   const rateGroupRef = useRef<HTMLDivElement>(null);
+  // Desktop: facts and awards go to whichever column keeps the sheet most
+  // even, and About grows into the room left (useBalancedSheet).
+  const sheetHostRef = useRef<HTMLDivElement>(null);
+  const sheetPosterRef = useRef<HTMLDivElement>(null);
+  const sheetTopRef = useRef<HTMLDivElement>(null);
+  const sheetMiddleRef = useRef<HTMLDivElement>(null);
+  const sheetRateRef = useRef<HTMLDivElement>(null);
+  const sheetAboutRef = useRef<HTMLElement>(null);
+  const sheetColLRef = useRef<HTMLDivElement>(null);
+  const sheetColMRef = useRef<HTMLDivElement>(null);
+  const sheetColRRef = useRef<HTMLDivElement>(null);
+  const sheetFactsRef = useRef<HTMLDivElement>(null);
+  const sheetAwardsRef = useRef<HTMLDivElement>(null);
+  const placement = useBalancedSheet(
+    {
+      host: sheetHostRef, poster: sheetPosterRef, top: sheetTopRef, middle: sheetMiddleRef, rate: sheetRateRef,
+      about: sheetAboutRef, colL: sheetColLRef, colM: sheetColMRef, colR: sheetColRRef,
+      facts: sheetFactsRef, awards: sheetAwardsRef,
+    },
+    isOpen && !isMobile && !!movie,
+    !!onAction,
+    extras
+  );
   useEffect(() => {
     if (!rateOpen) return;
     const onDown = (e: PointerEvent) => {
@@ -931,6 +955,26 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
     </div>
   ) : null;
 
+  // A movable block (facts or awards) for one desktop column; the wrapper's
+  // margin is that column's gap (useBalancedSheet's GAP).
+  const hasFactsBlock = !!filmExtras && !!(filmExtras.release?.theatrical || filmExtras.release?.digital || filmExtras.budget || filmExtras.boxOffice);
+  const hasAwardsBlock = !!filmExtras?.awards && filmExtras.awards.groups.length > 0;
+  const slotGap: Record<SheetSlot, string> = { L: "24px", M: "0", R: "28px" };
+  const slotBlocks = (slot: SheetSlot) => (
+    <>
+      {hasFactsBlock && placement.facts === slot && (
+        <div ref={sheetFactsRef} style={{ marginTop: slotGap[slot] }}>
+          <FilmFacts extras={filmExtras} only="facts" slot={slot} />
+        </div>
+      )}
+      {hasAwardsBlock && placement.awards === slot && (
+        <div ref={sheetAwardsRef} style={{ marginTop: slotGap[slot] }}>
+          <FilmFacts extras={filmExtras} only="awards" slot={slot} />
+        </div>
+      )}
+    </>
+  );
+
   /* ── Cast section ── */
   const seriesSection = (
     <FilmSeries
@@ -1396,12 +1440,13 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                 </div>
               ) : (
 
-                <div style={{ padding: "34px 38px 36px", display: "flex", flexDirection: "column", gap: "26px" }}>
+                <div ref={sheetHostRef} style={{ position: "relative", padding: "34px 38px 36px", display: "flex", flexDirection: "column", gap: "26px" }}>
                   {/* ── Top Half: 2 Columns (Poster + Details) ── */}
                   <div style={{ display: "flex", gap: "34px", alignItems: "flex-start" }}>
                     {/* Left Column: Full Unclipped Rounded Poster Card with Where-To-Watch */}
-                    <div style={{ flex: "0 0 290px", width: "290px" }}>
+                    <div ref={sheetColLRef} style={{ flex: "0 0 290px", width: "290px" }}>
                       <div
+                        ref={sheetPosterRef}
                         style={{
                           width: "100%",
                           aspectRatio: "2 / 3",
@@ -1459,18 +1504,13 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
 
                       </div>
 
-                      {/* Facts under the poster (release, money, awards): the
-                          column used to end with the poster and leave a dead
-                          block beside the credits. */}
-                      <div style={{ marginTop: "24px" }}>
-                        <FilmFacts extras={filmExtras} sidebar />
-                      </div>
+                      {slotBlocks("L")}
                     </div>
 
                     {/* Right Column: Title, Info, Trailer, Overview, Rate */}
                     <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "20px" }}>
                       {/* Title, Meta, Genres */}
-                      <div>
+                      <div ref={sheetTopRef}>
                         {isTopPick && (
                           <div style={{ marginBottom: "8px" }}>
                             <span style={{
@@ -1497,27 +1537,34 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
                       {/* Middle grid: Trailer/Overview/Credits on left + Rate box on right with subtle divider line */}
                       <div style={{ display: "grid", gridTemplateColumns: onAction ? "1.2fr 1fr" : "1fr", gap: "28px", alignItems: "stretch" }}>
                         {/* Left sub-column: Trailer, Overview, Reason, Credits */}
-                        <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                          {trailerNode}
-                          {overviewNode}
-                          {!rateSection && <FilmAbout extras={filmExtras} scroll />}
-                          {reasonNode}
-                          {creditsRow}
+                        <div ref={sheetColMRef} style={{ display: "flex", flexDirection: "column", gap: "16px", minWidth: 0 }}>
+                          <div ref={sheetMiddleRef} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                            {trailerNode}
+                            {overviewNode}
+                            {!rateSection && <FilmAbout extras={filmExtras} scroll />}
+                            {reasonNode}
+                            {creditsRow}
+                          </div>
+                          {slotBlocks("M")}
                         </div>
 
                         {/* Right sub-column: Rate box with subtle vertical divider line */}
                         {rateSection && (
-                          <div style={{
+                          <div ref={sheetColRRef} style={{
                             borderLeft: "1px solid rgba(255, 255, 255, 0.12)",
                             paddingLeft: "28px",
                             display: "flex",
                             flexDirection: "column",
                             justifyContent: "flex-start",
+                            minWidth: 0,
                           }}>
-                            {rateSection}
-                            <div style={{ marginTop: "28px" }}>
-                              <FilmAbout extras={filmExtras} scroll />
-                            </div>
+                            <div ref={sheetRateRef}>{rateSection}</div>
+                            {filmExtras?.about && (
+                              <div style={{ marginTop: "28px" }}>
+                                <FilmAbout extras={filmExtras} scroll maxHeight={placement.aboutMax} sectionRef={sheetAboutRef} />
+                              </div>
+                            )}
+                            {slotBlocks("R")}
                           </div>
                         )}
                       </div>

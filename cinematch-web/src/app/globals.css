@@ -6001,7 +6001,9 @@ a.ds-score:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.7); outline-
 }
 
 .film-x-about[data-scroll] .film-x-about-text {
-  max-height: calc(13px * 1.6 * 9);
+  /* --about-max: the room the sheet's layout found (useBalancedSheet). */
+  max-height: var(--about-max, calc(13px * 1.6 * 9));
+  transition: max-height var(--dur-spring-smooth) var(--ease-spring-smooth);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -6092,7 +6094,10 @@ a.ds-score:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.7); outline-
   color: rgba(255, 255, 255, 0.45);
 }
 
-.film-x-facts[data-sidebar] {
+/* Desktop sheet: a facts or awards block in one of the three columns
+   (useBalancedSheet decides which). Narrow columns (poster, right) get a
+   2-up grid and stacked award lines; the middle runs four across. */
+.film-x-facts[data-slot] {
   flex-direction: column;
   flex-wrap: nowrap;
   gap: 22px;
@@ -6100,11 +6105,18 @@ a.ds-score:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.7); outline-
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.film-x-facts[data-sidebar] .film-x-money {
+/* Stacked, the row flex-bases (100% / 260px) would become heights. */
+.film-x-facts[data-slot] > * {
+  flex: none;
+}
+
+.film-x-facts[data-slot="L"] .film-x-money,
+.film-x-facts[data-slot="R"] .film-x-money {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.film-x-facts[data-sidebar] .film-x-awards li {
+.film-x-facts[data-slot="L"] .film-x-awards li,
+.film-x-facts[data-slot="R"] .film-x-awards li {
   flex-direction: column;
   gap: 1px;
 }

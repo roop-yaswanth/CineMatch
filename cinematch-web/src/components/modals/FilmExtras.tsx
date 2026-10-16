@@ -71,7 +71,18 @@ function compact(n: number): string {
  * with a fade at the bottom edge until the end is reached. Otherwise
  * (phones): five lines and "Read more".
  */
-export function FilmAbout({ extras, scroll = false }: { extras: FilmExtras | null; scroll?: boolean }) {
+export function FilmAbout({
+  extras,
+  scroll = false,
+  maxHeight = null,
+  sectionRef,
+}: {
+  extras: FilmExtras | null;
+  scroll?: boolean;
+  /** Desktop: the text's height from the sheet's layout (null = 9 lines). */
+  maxHeight?: number | null;
+  sectionRef?: React.Ref<HTMLElement>;
+}) {
   const [open, setOpen] = useState(false);
   const [atEnd, setAtEnd] = useState(false);
   const textRef = useRef<HTMLParagraphElement>(null);
@@ -83,13 +94,27 @@ export function FilmAbout({ extras, scroll = false }: { extras: FilmExtras | nul
     const check = () => setAtEnd(el.scrollTop + el.clientHeight >= el.scrollHeight - 2);
     check();
     el.addEventListener("scroll", check, { passive: true });
-    return () => el.removeEventListener("scroll", check);
-  }, [scroll, about]);
+    // The height animates when the layout gives About more room: re-check
+    // as it grows, so the fade goes once the whole text shows.
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener("scroll", check);
+      ro.disconnect();
+    };
+  }, [scroll, about, maxHeight]);
 
   if (!about) return null;
   const long = about.extract.length > 420;
   return (
-    <section className="film-x-about" aria-label="About this film" data-scroll={scroll ? "" : undefined} data-end={atEnd ? "" : undefined}>
+    <section
+      ref={sectionRef}
+      className="film-x-about"
+      aria-label="About this film"
+      data-scroll={scroll ? "" : undefined}
+      data-end={atEnd ? "" : undefined}
+      style={maxHeight != null ? ({ "--about-max": `${maxHeight}px` } as React.CSSProperties) : undefined}
+    >
       <h4 style={sectionLabel}>About this film</h4>
       <p
         ref={textRef}
@@ -118,21 +143,26 @@ export function FilmAbout({ extras, scroll = false }: { extras: FilmExtras | nul
 const dayFormat = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
 const formatDay = (iso: string) => dayFormat.format(new Date(`${iso}T00:00:00Z`));
 
-/** `sidebar`: the narrow column under the poster on desktop (facts as a 2-up grid). */
-export function FilmFacts({ extras, sidebar = false }: { extras: FilmExtras | null; sidebar?: boolean }) {
+/**
+ * Release/money facts and awards. `only` renders one of the two (the
+ * desktop sheet places them separately, see useBalancedSheet); `slot` is
+ * the desktop column it sits in (L poster, M middle, R right), which sets
+ * its grid. Phones render both, unslotted.
+ */
+export function FilmFacts({ extras, only, slot }: { extras: FilmExtras | null; only?: "facts" | "awards"; slot?: "L" | "M" | "R" }) {
   if (!extras) return null;
   const { awards, boxOffice, budget, release } = extras;
   const today = new Date().toISOString().slice(0, 10);
-  const facts = [
+  const facts = only === "awards" ? [] : [
     ...(release?.theatrical ? [{ label: release.theatrical > today ? "In theatres" : "Released", value: formatDay(release.theatrical) }] : []),
     ...(release?.digital ? [{ label: release.digital > today ? "Digital from" : "Digital", value: formatDay(release.digital) }] : []),
     ...(budget ? [{ label: "Budget", value: formatMoney(budget) }] : []),
     ...(boxOffice ? [{ label: "Box office", value: formatMoney(boxOffice) }] : []),
   ];
-  const groups = awards?.groups ?? [];
+  const groups = only === "facts" ? [] : awards?.groups ?? [];
   if (groups.length === 0 && facts.length === 0) return null;
   return (
-    <div className="film-x-facts" data-sidebar={sidebar ? "" : undefined}>
+    <div className="film-x-facts" data-slot={slot}>
       {facts.length > 0 && (
         <div className="film-x-money">
           {facts.map((m) => (
@@ -157,7 +187,7 @@ export function FilmFacts({ extras, sidebar = false }: { extras: FilmExtras | nu
               </li>
             ))}
           </ul>
-          {awards && awards.otherCount > 0 && (
+          {awards && awards.otherCount > 0 && only !== "facts" && (
             <span className="film-x-award-more">
               +{awards.otherCount} other award{awards.otherCount === 1 ? "" : "s"}
             </span>
