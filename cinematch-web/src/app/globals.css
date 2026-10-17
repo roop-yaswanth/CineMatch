@@ -2773,8 +2773,7 @@ a[role="button"]:active,
   display: flex;
   gap: var(--rail-gap);
   overflow-x: auto;
-  /* scroll-padding keeps snapped cards aligned with the gutter, not the
-     raw viewport edge. */
+  /* Keep cards focused by keyboard aligned with the rail gutter. */
   scroll-padding-inline: var(--rail-x);
   padding: 6px var(--rail-x) 16px;
   scrollbar-width: none;
@@ -2783,7 +2782,10 @@ a[role="button"]:active,
 @media (hover: none),
 (pointer: coarse) {
   .shelf-track {
-    scroll-snap-type: x proximity;
+    /* Let a flick coast and settle anywhere. Even proximity snapping pulls
+       short swipes toward a card and interrupts the native momentum glide. */
+    scroll-snap-type: none;
+    -webkit-overflow-scrolling: touch;
   }
 }
 
