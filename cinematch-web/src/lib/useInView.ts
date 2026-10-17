@@ -34,12 +34,13 @@ function getObserver(rootMargin: string) {
  *
  * Elements scrolled out of a horizontal rail are clipped by that rail, so
  * they only count once the rail itself scrolls them into view.
+ * Disable observation when a parent rail owns the whole row's preloading.
  */
-export function useInViewOnce(ref: RefObject<Element | null>, rootMargin = "300px"): boolean {
+export function useInViewOnce(ref: RefObject<Element | null>, rootMargin = "300px", enabled = true): boolean {
   const [seen, setSeen] = useState(false);
 
   useEffect(() => {
-    if (seen) return;
+    if (!enabled || seen) return;
     const el = ref.current;
     if (!el) return;
     const { io, callbacks } = getObserver(rootMargin);
@@ -54,7 +55,7 @@ export function useInViewOnce(ref: RefObject<Element | null>, rootMargin = "300p
       callbacks.delete(el);
       io.unobserve(el);
     };
-  }, [ref, rootMargin, seen]);
+  }, [ref, rootMargin, seen, enabled]);
 
   return seen;
 }

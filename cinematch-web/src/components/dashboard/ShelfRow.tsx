@@ -4,7 +4,7 @@
  * Dashboard shelving system.
  */
 
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { spring } from "@/lib/motion";
 import { createPortal } from "react-dom";
@@ -119,7 +119,7 @@ const PosterCard = memo(function PosterCard({
   movie,
   rank,
   priority,
-  prefetch = false,
+  prefetch,
   landscape = false,
   onOpen,
   onQuickAction,
@@ -127,7 +127,7 @@ const PosterCard = memo(function PosterCard({
   movie: Recommendation;
   rank?: number;
   priority?: boolean;
-  /** Load artwork now: the rail is about to scroll this card into view. */
+  /** Rails control artwork loading for the whole row; grids omit this. */
   prefetch?: boolean;
   /** 16:9 backdrop card (the Top 10 row): ten portrait posters left most of
    *  a wide screen empty, ten wide cards always fill the rail. */
@@ -137,10 +137,10 @@ const PosterCard = memo(function PosterCard({
 }) {
   const tmdbId = recommendationId(movie);
   const cardRef = useRef<HTMLDivElement>(null);
-  // Artwork lookups wait until the card is about to scroll into view; a
-  // dashboard mounts ~450 cards and most are never seen.
-  const nearViewport = useInViewOnce(cardRef, "400px");
-  const wanted = priority || nearViewport || prefetch;
+  // Only grid cards observe themselves. Rail cards warm together, so a swipe
+  // never triggers individual visibility updates and artwork lookups.
+  const nearViewport = useInViewOnce(cardRef, "400px", prefetch === undefined);
+  const wanted = !!priority || nearViewport || !!prefetch;
   const poster = usePoster(movie.poster_path, tmdbId, "w342", movie.original_language, wanted);
   // Portrait cards use the landscape backdrop only for the desktop hover
   // preview, so it is fetched when the pointer arrives (racing the 700ms
@@ -759,9 +759,7 @@ const SpotlightCard = memo(function SpotlightCard({
   onOpen: (movie: Recommendation) => void;
   onQuickAction: (movie: Recommendation, action: QuickAction) => void;
 }) {
-  const cardRef = useRef<HTMLDivElement>(null);
-  const nearViewport = useInViewOnce(cardRef, "400px");
-  const wanted = priority || prefetch || nearViewport;
+  const wanted = priority || prefetch;
   // Cards are ≤430px wide: w780 covers 2x DPR. ("original" was multi-MB.)
   const backdrop = useBackdrop(movie.backdrop_path, recommendationId(movie), "w780", wanted);
   const poster = usePoster(movie.poster_path, recommendationId(movie), "w342", movie.original_language, wanted);
@@ -772,7 +770,7 @@ const SpotlightCard = memo(function SpotlightCard({
   const blurb = movie.reason?.trim() || movie.overview || "";
 
   return (
-    <div ref={cardRef} className="spotlight-card" onClick={() => onOpen(movie)}>
+    <div className="spotlight-card" onClick={() => onOpen(movie)}>
       <button
         type="button"
         className="card-hit"
@@ -798,6 +796,8 @@ const SpotlightCard = memo(function SpotlightCard({
               alt=""
               className="spotlight-fallback-blur"
               aria-hidden
+              loading={wanted ? "eager" : "lazy"}
+              decoding="async"
               draggable={false}
               onError={(e) => {
                 const target = e.currentTarget;
@@ -810,6 +810,8 @@ const SpotlightCard = memo(function SpotlightCard({
               src={poster}
               alt={movie.title}
               className="spotlight-fallback-poster"
+              loading={wanted ? "eager" : "lazy"}
+              decoding="async"
               draggable={false}
               onError={(e) => {
                 const target = e.currentTarget;
@@ -901,46 +903,26 @@ const SpotlightCard = memo(function SpotlightCard({
 const SPRING_K = 170;
 const SPRING_C = 2 * Math.sqrt(SPRING_K);
 
+function decodeRailImage(event: SyntheticEvent<HTMLDivElement>) {
+  const image = event.target;
+  if (image instanceof HTMLImageElement) {
+    // Eager loading fetches bytes, but clipped images may still be decoded on
+    // their first paint. Request that work as soon as each image finishes.
+    void image.decode().catch(() => { /* Failed/replaced sources keep their normal fallback. */ });
+  }
+}
+
 function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQuickAction, onLoadMore, hasMore, loadingMore }: ShelfRowProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const [edges, setEdges] = useState({ start: false, end: false });
   const reduceMotion = useReducedMotion();
 
-  // A rail clips its cards, so per-card visibility only fires once a card is
-  // already entering the screen. Start images several swipes ahead while the
-  // rail approaches vertically; otherwise the first flick reveals placeholders.
+  // Warm the entire row before it arrives vertically. A sliding horizontal
+  // window still starts requests, decodes and React updates during the swipe.
+  // Newly appended pages inherit the same eager loading immediately.
   const railNear = useInViewOnce(sectionRef, "900px");
-  const [prefetchUpTo, setPrefetchUpTo] = useState(-1);
-  const count = shelf.movies.length;
-  const prefetchThrough = useCallback(
-    (rightEdgePx: number) => {
-      const t = trackRef.current;
-      if (!t || count === 0) return;
-      const perCard = t.scrollWidth / count;
-      const last = Math.min(count - 1, Math.ceil(rightEdgePx / perCard));
-      setPrefetchUpTo((prev) => (last > prev ? last : prev));
-    },
-    [count]
-  );
-  useEffect(() => {
-    const t = trackRef.current;
-    if (!railNear || !t) return;
-    prefetchThrough(t.scrollLeft + 3 * t.clientWidth);
-    let frame = 0;
-    const onScroll = () => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        prefetchThrough(t.scrollLeft + 3 * t.clientWidth);
-      });
-    };
-    t.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      t.removeEventListener("scroll", onScroll);
-      if (frame) cancelAnimationFrame(frame);
-    };
-  }, [railNear, prefetchThrough]);
+  const preloadRail = !!priority || railNear;
 
   useEffect(() => {
     const t = trackRef.current;
@@ -1020,9 +1002,6 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
     const max = Math.max(0, t.scrollWidth - t.clientWidth);
     const base = springRef.current ? springRef.current.target : t.scrollLeft;
     const target = Math.min(max, Math.max(0, base + dir * distance));
-    // Artwork for the page we're heading to starts loading before we move.
-    prefetchThrough(target + 3 * t.clientWidth);
-
     if (reduceMotion) {
       stopSpring();
       t.scrollLeft = target;
@@ -1069,14 +1048,14 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
       <SectionHeader shelf={shelf} onSeeAll={openShelf} />
 
       <div className="shelf-rail">
-        <div ref={trackRef} className="shelf-track hide-scrollbar" role="list" aria-label={shelf.title}>
+        <div ref={trackRef} className="shelf-track hide-scrollbar" role="list" aria-label={shelf.title} onLoadCapture={decodeRailImage}>
           {shelf.variant === "spotlight"
             ? shelf.movies.map((m, i) => (
               <div role="listitem" key={recommendationId(m)} className="shelf-cell spotlight-cell">
                 <SpotlightCard
                   movie={m}
                   priority={priority && i < 2}
-                  prefetch={i <= prefetchUpTo}
+                  prefetch={preloadRail}
                   onOpen={openMovie}
                   onQuickAction={quickAction}
                 />
@@ -1089,7 +1068,7 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
                   rank={shelf.variant === "ranked" ? i + 1 : undefined}
                   landscape={shelf.variant === "ranked"}
                   priority={priority && i < 4}
-                  prefetch={i <= prefetchUpTo}
+                  prefetch={preloadRail}
                   onOpen={openMovie}
                   onQuickAction={quickAction}
                 />
@@ -1132,10 +1111,6 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
             type="button"
             className="carousel-btn carousel-btn-right"
             aria-label={`Scroll ${shelf.title} forward`}
-            onPointerEnter={() => {
-              const t = trackRef.current;
-              if (t) prefetchThrough(t.scrollLeft + 3 * t.clientWidth);
-            }}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
