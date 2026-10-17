@@ -15,7 +15,7 @@ const PLAY_TIMEOUT_MS = 15000;
  *  up until they have faded, then reveal the footage. A player that was
  *  primed (already played, then paused) resumes without that chrome. */
 const REVEAL_DELAY_MS = 2500;
-const REVEAL_RESUME_MS = 500;
+const REVEAL_RESUME_MS = 0;
 /** Never show footage below 720p: YouTube starts streams low and steps up,
  *  so the still stays until the stream is HD, or this long has passed. */
 const HD_LEVELS = new Set(["hd720", "hd1080", "hd1440", "hd2160", "highres"]);
@@ -23,9 +23,6 @@ const HD_WAIT_MAX_MS = 6000;
 /** Priming: a hidden muted run until the stream reaches HD (or this cap),
  *  then pause at the start of the footage, buffered and ready. */
 const PRIME_MAX_MS = 6000;
-/** A warm player that never starts (blocked, offline) stops holding up
- *  the next slide's priming after this long. */
-const PRIME_GIVE_UP_MS = 15000;
 /**
  * Preferred quality, best first. YouTube decides the final quality from the
  * player's rendered size (this iframe is laid out at full billboard size, so
@@ -77,8 +74,6 @@ interface Props {
   onPlayingChange: (playing: boolean) => void;
   /** No trailer, embed blocked, autoplay refused, or it ended. */
   onUnavailable?: () => void;
-  /** Priming finished (or gave up): the carousel warms the next slide. */
-  onPrimed?: () => void;
 }
 
 /**
@@ -93,7 +88,7 @@ interface Props {
  * The iframe stays invisible until the player reports PLAYING at HD, so the
  * user never sees a black box, spinner, low-res frames or YouTube chrome.
  */
-export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPlayingChange, onUnavailable, onPrimed }: Props) {
+export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPlayingChange, onUnavailable }: Props) {
   const [videoKey, setVideoKey] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -106,7 +101,6 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
   const qualityRef = useRef<string>("unknown");
   const activeRef = useRef(active);
   const mutedRef = useRef(muted);
-  const onPrimedRef = useRef(onPrimed);
   /** Reveal entry point from the message effect (needs its timers). */
   const revealRef = useRef<(() => void) | null>(null);
   /** Bumped when the iframe reloads (anything that moves it in the DOM
@@ -130,8 +124,7 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
   useEffect(() => {
     activeRef.current = active;
     mutedRef.current = muted;
-    onPrimedRef.current = onPrimed;
-  }, [active, muted, onPrimed]);
+  }, [active, muted]);
 
   const wanted = active || warm;
 
@@ -152,10 +145,6 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
   useEffect(() => {
     if (active && failed) onUnavailable?.();
   }, [active, failed, onUnavailable]);
-  // A slide with no trailer must not hold up priming the others.
-  useEffect(() => {
-    if (failed) onPrimedRef.current?.();
-  }, [failed]);
 
   const post = useCallback((func: string, args: unknown[] = []) => {
     frameRef.current?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), YT_ORIGIN);
@@ -178,7 +167,6 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
       primedRef.current = true;
       post("pauseVideo");
       post("seekTo", [START_AT_S, true]);
-      onPrimedRef.current?.();
     };
     // Reveal once the stream is HD (or it has had its chance to get there).
     const tryReveal = (delay: number) => {
@@ -222,9 +210,11 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
         if (activeRef.current) {
           tryReveal(primedRef.current ? REVEAL_RESUME_MS : REVEAL_DELAY_MS);
         } else if (!primedRef.current) {
-          // Priming run: pause once HD, or at the cap.
+          // Finish the chrome-hiding delay in the background as well as
+          // buffering HD, so a primed preview needs no extra reveal delay.
           primeTimer = setTimeout(function check() {
-            if (isHd() || performance.now() - playStartedAt > PRIME_MAX_MS) finishPrime();
+            const elapsed = performance.now() - playStartedAt;
+            if (elapsed >= REVEAL_DELAY_MS && (isHd() || elapsed > PRIME_MAX_MS)) finishPrime();
             else primeTimer = setTimeout(check, 250);
           }, 400);
         } else {
@@ -261,16 +251,12 @@ export default function HeroTrailer({ tmdbId, active, warm = false, muted, onPla
         YT_ORIGIN
       );
     }, 250);
-    const giveUp = setTimeout(() => {
-      if (!primedRef.current && !activeRef.current) onPrimedRef.current?.();
-    }, PRIME_GIVE_UP_MS);
     return () => {
       window.removeEventListener("message", onMessage);
       revealRef.current = null;
       clearInterval(hello);
       clearTimeout(revealTimer);
       clearTimeout(primeTimer);
-      clearTimeout(giveUp);
       playingRef.current = false;
       shownRef.current = false;
       primedRef.current = false;

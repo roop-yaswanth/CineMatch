@@ -93,20 +93,23 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   const [dismissedIds, setDismissedIds] = useState<Set<number>>(new Set());
 
   const activeMovies = useMemo(
-    () =>
-      movies.filter((m) => {
+    () => {
+      const uniqueIds = new Set<number>();
+      return movies.filter((m) => {
         const id = Number(recommendationId(m));
+        if (uniqueIds.has(id)) return false;
         if (dismissedIds.has(id)) return false;
         if (seenIds && seenIds.has(id)) return false;
+        uniqueIds.add(id);
         return true;
-      }),
+      });
+    },
     [movies, dismissedIds, seenIds]
   );
   const items = useMemo(() => activeMovies.slice(0, MAX_ITEMS), [activeMovies]);
 
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
-  const wasInteractedRef = useRef(false);
   const reduceMotion = useReducedMotion();
 
   // Auto-rotation also stops while keyboard focus is inside the hero, while
@@ -166,8 +169,8 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   const trailerHeld = useHeroTrailersHeld() && isTouch;
   // Anything covering the hero (detail modal, "See all") stops its preview.
   const covered = useHeroTrailersPaused();
-  // Low-end devices (≤4 GB / ≤4 cores) never preload players in the
-  // background: a preview still plays on hover / ▶, it just loads then.
+  // Low-end devices warm only the showing player; other devices also warm
+  // the next one. Keep background work bounded to at most two players.
   const [lowEnd] = useState(isLowEndDevice);
   // Away from the hero for a while: release the players (see RELEASE_*_MS).
   // Coming back clears it at once (the effect's cleanup) and they re-warm.
@@ -182,7 +185,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
     };
   }, [away, tabHidden]);
   const dormant = away && released;
-  const warmTrailer = canPreview && autoAllowed && !trailerHeld && !lowEnd && !dormant;
+  const warmTrailer = canPreview && autoAllowed && !trailerHeld && !dormant;
   const previewActive =
     canPreview && !trailerHeld && !covered && (manualPreview || (autoAllowed && (hoverIntent || autoIntent))) && !offscreen && !tabHidden;
 
@@ -243,14 +246,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
   useEffect(() => {
     if (!canPreview || items.length === 0) return;
     const ids = items.map((m) => Number(recommendationId(m))).filter(Boolean);
-    const run = () => ids.forEach((id) => void fetchTrailerKey(id));
-    const ric = typeof window.requestIdleCallback === "function"
-      ? window.requestIdleCallback(run, { timeout: 2000 })
-      : window.setTimeout(run, 600);
-    return () => {
-      if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(ric);
-      else window.clearTimeout(ric);
-    };
+    ids.forEach((id) => void fetchTrailerKey(id));
   }, [canPreview, items]);
   useEffect(() => {
     if (!warmTrailer) return;
@@ -279,10 +275,6 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
     return () => clearTimeout(t);
   }, [autoIntent, trailerPlaying, items.length]);
 
-  useEffect(() => {
-    wasInteractedRef.current = false;
-  }, [items]);
-
   // Auto-rotate. Pauses on hover/touch, focus, off-screen or hidden tab.
   useEffect(() => {
     if (items.length < 2 || rotationPaused) return;
@@ -298,10 +290,10 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
     nextMovie?.backdrop_path,
     nextMovie ? recommendationId(nextMovie) : 0,
     "original",
-    !!nextMovie && !rotationPaused
+    !!nextMovie && !away
   );
   useEffect(() => {
-    if (!nextBackdrop.src || rotationPaused) return;
+    if (!nextBackdrop.src || away) return;
     const img = new Image();
     const srcSet = backdropSrcSet(nextBackdrop.src, lowEnd);
     if (srcSet) {
@@ -309,43 +301,38 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
       img.srcset = srcSet;
     }
     img.src = nextBackdrop.src;
-  }, [nextBackdrop.src, rotationPaused, lowEnd]);
+  }, [nextBackdrop.src, away, lowEnd]);
 
   // ── Trailer pool ──
   // Primed players for the showing slide and the next one only (each player
   // is a whole YouTube page: ~100-150 MB). Rotation moves forward, so the
-  // next slide's preview still starts instantly; a slide further away loads
-  // when it comes up. Warmed one at a time, showing slide first.
-  const [primedIds, setPrimedIds] = useState<ReadonlySet<number>>(() => new Set());
-  const markPrimed = useCallback((id: number) => {
-    setPrimedIds((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
-  }, []);
+  // next slide can buffer before navigation. Start both together: waiting
+  // for the current player to finish priming stalled the next one whenever
+  // the current preview became active before its hidden priming completed.
   const poolIds = useMemo(() => {
     if (!canPreview || items.length === 0 || dormant) return [] as number[];
     const ids = items.map((m) => Number(recommendationId(m)));
     if (!warmTrailer) return previewActive ? [ids[safeIndex]] : [];
     const order = ids.map((_, k) => ids[(safeIndex + k) % ids.length]);
-    const limit = Math.min(2, order.length);
-    const out: number[] = [];
-    for (let k = 0; k < limit; k++) {
-      out.push(order[k]);
-      if (!primedIds.has(order[k])) break; // next one waits its turn
-    }
+    const out = order.slice(0, lowEnd ? 1 : 2);
     // Render in slide order, never "showing slide first": a keyed list
     // whose order changes makes React MOVE the iframes, and a moved iframe
     // reloads — a new, untracked player that kept playing (and, once the
     // user had unmuted, was heard) behind the slide actually showing.
     const slot = new Map(ids.map((id, k) => [id, k]));
     return out.sort((a, b) => (slot.get(a) ?? 0) - (slot.get(b) ?? 0));
-  }, [canPreview, items, warmTrailer, previewActive, safeIndex, primedIds, dormant]);
+  }, [canPreview, items, warmTrailer, previewActive, safeIndex, lowEnd, dormant]);
   const noop = useCallback(() => {}, []);
 
   const goTo = useCallback(
-    (targetIndex: number) => {
-      wasInteractedRef.current = true;
+    (target: number | ((current: number) => number)) => {
       setManualPreview(false);
+      setAutoIntent(false);
       if (items.length === 0) return;
-      setIndex(((targetIndex % items.length) + items.length) % items.length);
+      setIndex((previous) => {
+        const targetIndex = typeof target === "function" ? target(Math.min(previous, items.length - 1)) : target;
+        return ((targetIndex % items.length) + items.length) % items.length;
+      });
     },
     [items.length]
   );
@@ -382,8 +369,10 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
 
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
+  const suppressTouchClickRef = useRef(false);
 
   const handleTouchStart = (e: React.TouchEvent) => {
+    suppressTouchClickRef.current = false;
     if (e.touches.length !== 1) return;
     setPaused(true);
     touchStartXRef.current = e.touches[0].clientX;
@@ -394,13 +383,14 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
     if (touchStartXRef.current === null || touchStartYRef.current === null) return;
     const deltaX = e.changedTouches[0].clientX - touchStartXRef.current;
     const deltaY = e.changedTouches[0].clientY - touchStartYRef.current;
+    suppressTouchClickRef.current = Math.abs(deltaX) > 10 || Math.abs(deltaY) > 10;
 
     // Minimum swipe threshold (40px); horizontal swipe must beat vertical.
     if (Math.abs(deltaX) > 40 && Math.abs(deltaX) > Math.abs(deltaY)) {
       if (deltaX < 0) {
-        goTo(safeIndex + 1); // Swiped left -> next title
+        goTo((i) => i + 1); // Swiped left -> next title
       } else {
-        goTo(safeIndex - 1); // Swiped right -> previous title
+        goTo((i) => i - 1); // Swiped right -> previous title
       }
     }
     clearTouch();
@@ -441,6 +431,19 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
       className="hero-section"
       aria-label="Featured"
       aria-roledescription="carousel"
+      onPointerDownCapture={() => { suppressTouchClickRef.current = false; }}
+      onClickCapture={(e) => {
+        if (suppressTouchClickRef.current && e.detail !== 0) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      onClick={(e) => {
+        // Controls keep their own actions; the artwork, copy and empty space
+        // open the movie currently showing. A swipe must never open a sheet.
+        if ((e.target as Element).closest("button, a, input, select, textarea, [role='button']")) return;
+        onOpenDetail({ ...movie, reason: undefined });
+      }}
       // Pause for keyboard focus only (WCAG 2.2.2). A mouse click on a dot
       // also focuses it, and that focus outlived the hover, so rotation
       // stayed paused after the pointer left.
@@ -461,6 +464,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
         touchAction: "pan-y",
         userSelect: "none",
         WebkitUserSelect: "none",
+        cursor: "pointer",
       }}
       onMouseEnter={handleHeroEnter}
       onMouseLeave={handleHeroLeave}
@@ -469,11 +473,12 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
         if (items.length < 2 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
         e.preventDefault();
-        goTo(safeIndex + (e.key === "ArrowRight" ? 1 : -1));
+        const direction = e.key === "ArrowRight" ? 1 : -1;
+        goTo((i) => i + direction);
       }}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      onTouchCancel={clearTouch}
+      onTouchCancel={() => { suppressTouchClickRef.current = true; clearTouch(); }}
     >
       {/* Parallax is a CSS scroll-driven animation (.hero-parallax), run by
           the compositor in step with the scroll. The old rAF version lagged
@@ -492,7 +497,6 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
               setTrailerPlayingId((previous) => playing ? id : previous === id ? null : previous);
             } : noop}
             onUnavailable={id === currentId ? handlePreviewUnavailable : undefined}
-            onPrimed={() => markPrimed(id)}
           />
         ))}
         {/* Touch screens replace the still in one frame. Cross-fading two
@@ -559,7 +563,8 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
           <button
             type="button"
             className="hero-arrow hero-arrow--prev"
-            onClick={() => goTo(safeIndex - 1)}
+            data-press="off"
+            onClick={() => goTo((i) => i - 1)}
             aria-label="Previous featured title"
           >
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -569,7 +574,8 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
           <button
             type="button"
             className="hero-arrow hero-arrow--next"
-            onClick={() => goTo(safeIndex + 1)}
+            data-press="off"
+            onClick={() => goTo((i) => i + 1)}
             aria-label="Next featured title"
           >
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
