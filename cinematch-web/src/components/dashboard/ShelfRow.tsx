@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { useMounted } from "@/lib/useMounted";
 
 import { languageLabel, recommendationId, tmdbSrcSet, type Recommendation } from "@/lib/api";
-import { usePoster, useBackdrop, prefetchBackdrops } from "@/lib/usePoster";
+import { usePoster, useBackdrop } from "@/lib/usePoster";
 import { useInViewOnce } from "@/lib/useInView";
 import { emojiBurst } from "@/lib/emojiBurst";
 import type { Shelf } from "./shelves";
@@ -43,6 +43,9 @@ interface ShelfRowProps {
   onOpenMovie: (movie: Recommendation, shelf: Shelf) => void;
   onOpenShelf: (shelf: Shelf) => void;
   onQuickAction: (movie: Recommendation, action: QuickAction, shelf: Shelf) => void;
+  onLoadMore?: () => Promise<unknown>;
+  hasMore?: boolean;
+  loadingMore?: boolean;
 }
 
 /* ─── Section header ──────────────────────────────────────────────── */
@@ -746,21 +749,24 @@ function yearLabel(m: Recommendation): string {
 const SpotlightCard = memo(function SpotlightCard({
   movie,
   priority,
+  prefetch = false,
   onOpen,
   onQuickAction,
 }: {
   movie: Recommendation;
   priority?: boolean;
+  prefetch?: boolean;
   onOpen: (movie: Recommendation) => void;
   onQuickAction: (movie: Recommendation, action: QuickAction) => void;
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const nearViewport = useInViewOnce(cardRef, "400px");
+  const wanted = priority || prefetch || nearViewport;
   // Cards are ≤430px wide: w780 covers 2x DPR. ("original" was multi-MB.)
-  const backdrop = useBackdrop(movie.backdrop_path, recommendationId(movie), "w780", priority || nearViewport);
-  const poster = usePoster(movie.poster_path, recommendationId(movie), "w342", movie.original_language, priority || nearViewport);
+  const backdrop = useBackdrop(movie.backdrop_path, recommendationId(movie), "w780", wanted);
+  const poster = usePoster(movie.poster_path, recommendationId(movie), "w342", movie.original_language, wanted);
   const hasBackdrop = !!backdrop.src;
-  const imdb = useImdbRating(recommendationId(movie), movie.imdb_rating, priority || nearViewport);
+  const imdb = useImdbRating(recommendationId(movie), movie.imdb_rating, wanted);
   const award = useAward(recommendationId(movie));
   const runtime = formatRuntime(movie.runtime);
   const blurb = movie.reason?.trim() || movie.overview || "";
@@ -780,7 +786,7 @@ const SpotlightCard = memo(function SpotlightCard({
             alt=""
             width={780}
             height={439}
-            loading={priority ? "eager" : "lazy"}
+            loading={priority || prefetch ? "eager" : "lazy"}
             fetchPriority={priority ? "high" : undefined}
             decoding="async"
             draggable={false}
@@ -895,19 +901,16 @@ const SpotlightCard = memo(function SpotlightCard({
 const SPRING_K = 170;
 const SPRING_C = 2 * Math.sqrt(SPRING_K);
 
-function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQuickAction }: ShelfRowProps) {
+function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQuickAction, onLoadMore, hasMore, loadingMore }: ShelfRowProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const [edges, setEdges] = useState({ start: false, end: false });
   const reduceMotion = useReducedMotion();
 
-  // ── Artwork one page ahead ──
-  // A rail clips its off-screen cards, so each card only saw itself "in view"
-  // once it was already sliding in: artwork popped in mid-scroll, which read
-  // as dropped frames. While the rail is near the viewport, cards up to one
-  // page past the visible edge load early (and the arrows push that further
-  // before they move), so incoming cards arrive already painted.
-  const railNear = useInViewOnce(sectionRef, "600px");
+  // A rail clips its cards, so per-card visibility only fires once a card is
+  // already entering the screen. Start images several swipes ahead while the
+  // rail approaches vertically; otherwise the first flick reveals placeholders.
+  const railNear = useInViewOnce(sectionRef, "900px");
   const [prefetchUpTo, setPrefetchUpTo] = useState(-1);
   const count = shelf.movies.length;
   const prefetchThrough = useCallback(
@@ -923,13 +926,13 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
   useEffect(() => {
     const t = trackRef.current;
     if (!railNear || !t) return;
-    prefetchThrough(t.scrollLeft + 2 * t.clientWidth);
+    prefetchThrough(t.scrollLeft + 3 * t.clientWidth);
     let frame = 0;
     const onScroll = () => {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        prefetchThrough(t.scrollLeft + 2 * t.clientWidth);
+        prefetchThrough(t.scrollLeft + 3 * t.clientWidth);
       });
     };
     t.addEventListener("scroll", onScroll, { passive: true });
@@ -938,6 +941,18 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
       if (frame) cancelAnimationFrame(frame);
     };
   }, [railNear, prefetchThrough]);
+
+  useEffect(() => {
+    const t = trackRef.current;
+    if (!t || !hasMore || !onLoadMore || loadingMore) return;
+    const onScroll = () => {
+      if (t.scrollWidth - t.scrollLeft - t.clientWidth <= 1.25 * t.clientWidth) {
+        void onLoadMore().catch(() => { /* The tail button allows a retry. */ });
+      }
+    };
+    t.addEventListener("scroll", onScroll, { passive: true });
+    return () => t.removeEventListener("scroll", onScroll);
+  }, [hasMore, loadingMore, onLoadMore]);
 
   const updateEdges = useCallback(() => {
     const t = trackRef.current;
@@ -962,12 +977,6 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
       ro.disconnect();
     };
   }, [updateEdges, shelf.movies.length]);
-
-  useEffect(() => {
-    if (shelf.variant === "spotlight" && shelf.movies.length > 0) {
-      prefetchBackdrops(shelf.movies);
-    }
-  }, [shelf.variant, shelf.movies]);
 
   // A hidden "See all" anchor lives here so SectionHeader's pill can trigger
   // the overlay without threading another callback through the DOM order.
@@ -1012,7 +1021,7 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
     const base = springRef.current ? springRef.current.target : t.scrollLeft;
     const target = Math.min(max, Math.max(0, base + dir * distance));
     // Artwork for the page we're heading to starts loading before we move.
-    prefetchThrough(target + 2 * t.clientWidth);
+    prefetchThrough(target + 3 * t.clientWidth);
 
     if (reduceMotion) {
       stopSpring();
@@ -1067,6 +1076,7 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
                 <SpotlightCard
                   movie={m}
                   priority={priority && i < 2}
+                  prefetch={i <= prefetchUpTo}
                   onOpen={openMovie}
                   onQuickAction={quickAction}
                 />
@@ -1085,6 +1095,18 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
                 />
               </div>
             ))}
+          {onLoadMore && hasMore && (
+            <div role="listitem" className="shelf-cell shelf-load-more-cell">
+              <button
+                type="button"
+                className="shelf-load-more"
+                disabled={loadingMore}
+                onClick={() => { void onLoadMore().catch(() => { /* Keep the button available to retry. */ }); }}
+              >
+                {loadingMore ? "Loading winners…" : "Load more winners"}
+              </button>
+            </div>
+          )}
         </div>
 
         {edges.start && <div className="carousel-scrim left" />}

@@ -41,6 +41,7 @@ export default function CollectionOverlay({ collection, onBack, onMovieClick, on
   const [dismissedIds, setDismissedIds] = useState<Set<number>>(() => new Set());
   const [loadingMore, setLoadingMore] = useState(false);
   const [exhausted, setExhausted] = useState(!onLoadMore);
+  const [loadError, setLoadError] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   const items = useMemo(() => {
@@ -66,9 +67,10 @@ export default function CollectionOverlay({ collection, onBack, onMovieClick, on
     onQuickAction?.(movie, action);
   }, [onQuickAction]);
 
-  const loadMore = useCallback(async () => {
-    if (!onLoadMore || loadingMore || exhausted) return;
+  const loadMore = useCallback(async (retry = false) => {
+    if (!onLoadMore || loadingMore || exhausted || (loadError && !retry)) return;
     setLoadingMore(true);
+    setLoadError(false);
     try {
       const more = await onLoadMore();
       if (more && more.length > 0) {
@@ -83,28 +85,31 @@ export default function CollectionOverlay({ collection, onBack, onMovieClick, on
           });
           return fresh.length ? [...prev, ...fresh] : prev;
         });
-        if (more.length < 10) setExhausted(true);
+      } else if (more && more.length === 0) {
+        // A source can have an empty page yet still have later candidates.
+        // Keep a retry control instead of claiming the collection ended.
+        setLoadError(true);
       } else {
         setExhausted(true);
       }
     } catch {
-      setExhausted(true);
+      setLoadError(true);
     } finally {
       setLoadingMore(false);
     }
-  }, [onLoadMore, loadingMore, exhausted, collection.movies, seenIds, dismissedIds]);
+  }, [onLoadMore, loadingMore, exhausted, loadError, collection.movies, seenIds, dismissedIds]);
 
   // Infinite scroll sentinel
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el || exhausted) return;
+    if (!el || exhausted || loadError) return;
     const io = new IntersectionObserver(
       (entries) => { if (entries.some((e) => e.isIntersecting)) void loadMore(); },
       { rootMargin: "600px" }
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [loadMore, exhausted, items.length]);
+  }, [loadMore, exhausted, loadError, items.length]);
 
   useEffect(() => {
     const originalOverflow = document.body.style.overflow;
@@ -183,6 +188,17 @@ export default function CollectionOverlay({ collection, onBack, onMovieClick, on
           Array.from({ length: items.length === 0 ? 12 : 6 }).map((_, i) => (
             <SkeletonCard key={`collection-skel-${i}`} compact />
           ))}
+
+        {loadError && (
+          <button
+            type="button"
+            className="glass-pill"
+            style={{ gridColumn: "1 / -1", justifySelf: "center", margin: "20px 0" }}
+            onClick={() => { void loadMore(true); }}
+          >
+            Couldn&apos;t load more · Try again
+          </button>
+        )}
 
         {/* Infinite-scroll sentinel */}
         <div ref={sentinelRef} style={{ gridColumn: "1 / -1", height: 1, margin: 0 }} />

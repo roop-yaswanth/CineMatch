@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import type { AwardIndex, AwardIndexResponse, AwardKey } from "@/lib/film-extras-core";
-import type { AwardRailMovie } from "@/lib/film-extras-server";
+import type { AwardRailMovie, AwardRailPage } from "@/lib/film-extras-server";
 
 /**
  * Which films won an award we badge (Best Picture, Palme d'Or, Golden Lion,
@@ -43,10 +43,10 @@ export function useAward(tmdbId: number | null | undefined): { award: AwardKey; 
 
 export type { AwardRailMovie };
 
-/** The dashboard rail (newest winners across the awards). Throws on failure. */
-export async function fetchAwardRail(): Promise<AwardRailMovie[]> {
-  const res = await fetch("/api/film/awards?view=rail");
+/** A page of award winners; the cursor counts candidates, including titles
+ *  whose TMDB details were unavailable, so a missing record never skips one. */
+export async function fetchAwardRail(offset = 0): Promise<AwardRailPage> {
+  const res = await fetch(`/api/film/awards?view=rail&offset=${offset}`);
   if (!res.ok) throw new Error(`Award rail failed: ${res.status}`);
-  const d = (await res.json()) as { results?: AwardRailMovie[] };
-  return d.results ?? [];
+  return (await res.json()) as AwardRailPage;
 }

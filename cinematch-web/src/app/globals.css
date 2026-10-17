@@ -2794,6 +2794,29 @@ a[role="button"]:active,
   scroll-snap-align: start;
 }
 
+.shelf-load-more-cell {
+  display: flex;
+  align-items: center;
+}
+
+.shelf-load-more {
+  width: var(--poster-w);
+  min-height: 150px;
+  padding: 20px;
+  border: 1px solid var(--hairline-accent);
+  border-radius: var(--radius-poster);
+  background: var(--glass-thick);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.shelf-load-more:disabled {
+  opacity: 0.65;
+  cursor: progress;
+}
+
 /* ── Poster card ──────────────────────────────────────────── */
 .shelf-card-wrap {
   width: var(--poster-w);

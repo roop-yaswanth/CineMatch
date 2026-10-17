@@ -19,7 +19,7 @@ import { DashTopbar } from "@/components/dashboard/DashTopbar";
 import { deriveTaste } from "@/lib/taste";
 import type { HeroPalette } from "@/lib/heroPalette";
 import CollectionOverlay, { type Collection } from "@/components/dashboard/CollectionOverlay";
-import { buildAwardShelf, buildShelves, type AwardRailItem, type Shelf } from "@/components/dashboard/shelves";
+import { awardRecommendation, buildAwardShelf, buildShelves, type AwardRailItem, type Shelf } from "@/components/dashboard/shelves";
 import { fetchAwardRail } from "@/lib/awards";
 import EmptyState from "@/components/ui/EmptyState";
 import { useSession } from "@/context/SessionContext";
@@ -134,22 +134,52 @@ export default function RecommendationsView({
     [stacks, preferences, trendingHero, seenMovieIds, anchorRails, taste]
   );
 
-  // "Award winners" rail (Wikidata): fetched once, slotted in as the fifth
-  // rail. A failure just leaves it out.
+  // Load awards a page at a time. The cursor counts Wikidata candidates,
+  // including any without TMDB details, so no later winner is skipped.
   const [awardItems, setAwardItems] = useState<AwardRailItem[] | null>(null);
+  const [awardFirstPageLength, setAwardFirstPageLength] = useState(0);
+  const [awardNextOffset, setAwardNextOffset] = useState<number | null>(null);
+  const [awardLoadingMore, setAwardLoadingMore] = useState(false);
+  const awardCursorRef = useRef<number | null>(null);
+  const awardRequestRef = useRef<Promise<AwardRailItem[] | null> | null>(null);
   useEffect(() => {
     let cancelled = false;
     fetchAwardRail()
-      .then((items) => { if (!cancelled) setAwardItems(items); })
+      .then((page) => {
+        if (cancelled) return;
+        setAwardItems(page.results);
+        setAwardFirstPageLength(page.results.length);
+        setAwardNextOffset(page.nextOffset);
+        awardCursorRef.current = page.nextOffset;
+      })
       .catch(() => { });
     return () => { cancelled = true; };
   }, []);
+  const loadMoreAwardItems = useCallback((): Promise<AwardRailItem[] | null> => {
+    if (awardRequestRef.current) return awardRequestRef.current;
+    const offset = awardCursorRef.current;
+    if (offset === null) return Promise.resolve(null);
+    setAwardLoadingMore(true);
+    const request = fetchAwardRail(offset)
+      .then((page) => {
+        awardCursorRef.current = page.nextOffset;
+        setAwardNextOffset(page.nextOffset);
+        setAwardItems((current) => [...(current ?? []), ...page.results]);
+        return page.results.length || page.nextOffset !== null ? page.results : null;
+      })
+      .finally(() => {
+        awardRequestRef.current = null;
+        setAwardLoadingMore(false);
+      });
+    awardRequestRef.current = request;
+    return request;
+  }, []);
   const shelves = useMemo(() => {
-    const award = awardItems ? buildAwardShelf(awardItems, preferences, seenMovieIds) : null;
+    const award = awardItems ? buildAwardShelf(awardItems, preferences, seenMovieIds, awardFirstPageLength) : null;
     if (!award || recShelves.length === 0) return recShelves;
     const at = Math.min(4, recShelves.length);
     return [...recShelves.slice(0, at), award, ...recShelves.slice(at)];
-  }, [recShelves, awardItems, preferences, seenMovieIds]);
+  }, [recShelves, awardItems, awardFirstPageLength, preferences, seenMovieIds]);
 
   // Eagerly prefetch horizontal backdrops for the Hero Carousel
   useEffect(() => {
@@ -164,12 +194,18 @@ export default function RecommendationsView({
   );
 
   // Stable callbacks for the "See all" overlay (it must never get a new one
-  // per render; see its back-handler comment). The award collection is
-  // complete as listed: no infinite scroll into ordinary recommendations.
+  // per render; see its back-handler comment).
   const closeCollection = useCallback(() => setActiveCollection(null), [setActiveCollection]);
   const loadMoreActiveCollection = useCallback(
-    () => (activeCollection ? loadMoreForCollection(activeCollection) : Promise.resolve(null)),
-    [activeCollection, loadMoreForCollection]
+    async () => {
+      if (!activeCollection) return null;
+      if (activeCollection.id === "award-winners") {
+        const more = await loadMoreAwardItems();
+        return more?.map(awardRecommendation) ?? null;
+      }
+      return loadMoreForCollection(activeCollection);
+    },
+    [activeCollection, loadMoreForCollection, loadMoreAwardItems]
   );
 
   const openShelfCollection = useCallback((shelf: Shelf) => {
@@ -374,6 +410,9 @@ export default function RecommendationsView({
                 onOpenMovie={handleShelfOpenMovie}
                 onOpenShelf={openShelfCollection}
                 onQuickAction={handleShelfQuickAction}
+                onLoadMore={shelf.id === "award-winners" ? loadMoreAwardItems : undefined}
+                hasMore={shelf.id === "award-winners" && awardNextOffset !== null}
+                loadingMore={shelf.id === "award-winners" && awardLoadingMore}
               />
             ))}
 
@@ -408,7 +447,7 @@ export default function RecommendationsView({
             onBack={closeCollection}
             onMovieClick={openMovieDetail}
             onQuickAction={handleQuickAction}
-            onLoadMore={activeCollection.id === "award-winners" ? undefined : loadMoreActiveCollection}
+            onLoadMore={loadMoreActiveCollection}
             seenIds={seenMovieIds}
           />
         )}

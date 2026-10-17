@@ -382,26 +382,29 @@ export interface AwardRailMovie extends TmdbBrief {
   award_year: number | null;
 }
 
-/** How many winners the dashboard rail gets (newest first across awards). */
-const RAIL_SIZE = 60;
+export interface AwardRailPage {
+  results: AwardRailMovie[];
+  nextOffset: number | null;
+}
 
 /**
  * The dashboard's "Award winners" rail: the newest winners across all the
  * awards, each once (its highest award), with TMDB artwork. null when
  * Wikidata failed.
  */
-export async function getAwardRail(): Promise<AwardRailMovie[] | null> {
-  if (disabled()) return [];
+export async function getAwardRail(offset = 0, limit = 40): Promise<AwardRailPage | null> {
+  if (disabled()) return { results: [], nextOffset: null };
   const lists = await allWinners();
   if (!lists) return null;
   const index = buildAwardIndex(lists);
-  const newest = Object.entries(index)
+  const ordered = Object.entries(index)
     .map(([id, v]) => ({ tmdbId: Number(id), ...v }))
-    .sort((a, b) => (b.year ?? -Infinity) - (a.year ?? -Infinity) || AWARD_KEYS.indexOf(a.award) - AWARD_KEYS.indexOf(b.award))
-    .slice(0, RAIL_SIZE);
+    .sort((a, b) => (b.year ?? -Infinity) - (a.year ?? -Infinity) || AWARD_KEYS.indexOf(a.award) - AWARD_KEYS.indexOf(b.award) || a.tmdbId - b.tmdbId);
+  const newest = ordered.slice(offset, offset + limit);
   const briefs = await mapLimit(newest, 8, (w) => tmdbBrief(w.tmdbId));
-  return newest.flatMap((w, i) => {
+  const results = newest.flatMap((w, i) => {
     const b = briefs[i];
     return b ? [{ ...b, tmdb_id: b.id, award: w.award, award_year: w.year }] : [];
   });
+  return { results, nextOffset: offset + limit < ordered.length ? offset + limit : null };
 }
