@@ -6,7 +6,7 @@
 
 import { memo, useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { spring } from "@/lib/motion";
+import { spring, springTiming } from "@/lib/motion";
 import { createPortal } from "react-dom";
 import { useMounted } from "@/lib/useMounted";
 
@@ -898,11 +898,6 @@ const SpotlightCard = memo(function SpotlightCard({
 
 /* ─── The row ─────────────────────────────────────────────────────── */
 
-/** Arrow paging: a critically damped spring (no overshoot), settling in about
- *  half a second. Stiffer = snappier; the damping keeps it from bouncing. */
-const SPRING_K = 170;
-const SPRING_C = 2 * Math.sqrt(SPRING_K);
-
 function decodeRailImage(event: SyntheticEvent<HTMLDivElement>) {
   const image = event.target;
   if (image instanceof HTMLImageElement) {
@@ -969,30 +964,45 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
     [onQuickAction, shelf]
   );
 
-  // ── Arrow paging with a spring ──
-  // The browser's smooth scroll runs a fixed ease that felt flat; this drives
-  // scrollLeft with a damped spring instead. A second click mid-flight just
-  // moves the target (velocity carries over), and any wheel, touch or click
-  // in the rail hands control straight back to the user.
-  const springRef = useRef<{ raf: number; target: number; x: number; v: number; last: number } | null>(null);
-  const stopSpring = useCallback(() => {
-    const s = springRef.current;
-    if (s) cancelAnimationFrame(s.raf);
-    springRef.current = null;
+  // ── Arrow paging ──
+  // A page move sets the scroll position to the target at once, then slides
+  // the cards that are on screen during the move from where they were to
+  // their place with the house spring, as a transform. That runs on the
+  // compositor, so it stays smooth while the main thread is busy (a rail
+  // arriving with its artwork, hidden trailer players, a slower machine):
+  // the old loop that set scrollLeft every frame stuttered whenever it was.
+  // Another click mid-move continues from where the cards are; any wheel,
+  // touch or click in the rail settles them where they are and hands
+  // control back to the user.
+  const glideRef = useRef<{ target: number; cards: HTMLElement[]; anims: Animation[] } | null>(null);
+  /** Where the cards appear right now, in scroll coordinates. */
+  const shownLeft = (t: HTMLElement, g: { cards: HTMLElement[] }) => {
+    const card = g.cards[0];
+    const shift = card ? new DOMMatrixReadOnly(getComputedStyle(card).transform).m41 : 0;
+    return t.scrollLeft - shift;
+  };
+  const stopGlide = useCallback(() => {
+    const g = glideRef.current;
+    const t = trackRef.current;
+    if (!g) return;
+    glideRef.current = null;
+    const left = t ? shownLeft(t, g) : null;
+    g.anims.forEach((a) => a.cancel());
+    if (t && left !== null) t.scrollLeft = left;
   }, []);
   useEffect(() => {
     const t = trackRef.current;
     if (!t) return;
-    t.addEventListener("wheel", stopSpring, { passive: true });
-    t.addEventListener("touchstart", stopSpring, { passive: true });
-    t.addEventListener("pointerdown", stopSpring);
+    t.addEventListener("wheel", stopGlide, { passive: true });
+    t.addEventListener("touchstart", stopGlide, { passive: true });
+    t.addEventListener("pointerdown", stopGlide);
     return () => {
-      t.removeEventListener("wheel", stopSpring);
-      t.removeEventListener("touchstart", stopSpring);
-      t.removeEventListener("pointerdown", stopSpring);
-      stopSpring();
+      t.removeEventListener("wheel", stopGlide);
+      t.removeEventListener("touchstart", stopGlide);
+      t.removeEventListener("pointerdown", stopGlide);
+      stopGlide();
     };
-  }, [stopSpring]);
+  }, [stopGlide]);
 
   const scrollByPage = (dir: 1 | -1) => {
     const t = trackRef.current;
@@ -1000,39 +1010,33 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
 
     const distance = Math.max(240, Math.floor(t.clientWidth * 0.85));
     const max = Math.max(0, t.scrollWidth - t.clientWidth);
-    const base = springRef.current ? springRef.current.target : t.scrollLeft;
-    const target = Math.min(max, Math.max(0, base + dir * distance));
-    if (reduceMotion) {
-      stopSpring();
-      t.scrollLeft = target;
-      return;
-    }
-    if (springRef.current) {
-      springRef.current.target = target;
-      return;
-    }
-    const s = { raf: 0, target, x: t.scrollLeft, v: 0, last: performance.now() };
-    springRef.current = s;
-    const step = (now: number) => {
-      if (springRef.current !== s) return;
-      // Small fixed sub-steps keep the integration stable on slow frames.
-      let dt = Math.min(0.05, (now - s.last) / 1000);
-      s.last = now;
-      while (dt > 0) {
-        const h = Math.min(dt, 1 / 120);
-        s.v += (-SPRING_K * (s.x - s.target) - SPRING_C * s.v) * h;
-        s.x += s.v * h;
-        dt -= h;
-      }
-      if (Math.abs(s.target - s.x) < 0.5 && Math.abs(s.v) < 4) {
-        t.scrollLeft = s.target;
-        springRef.current = null;
-        return;
-      }
-      t.scrollLeft = s.x;
-      s.raf = requestAnimationFrame(step);
-    };
-    s.raf = requestAnimationFrame(step);
+    const prev = glideRef.current;
+    const from = prev ? shownLeft(t, prev) : t.scrollLeft;
+    const target = Math.min(max, Math.max(0, (prev ? prev.target : t.scrollLeft) + dir * distance));
+    glideRef.current = null;
+    prev?.anims.forEach((a) => a.cancel());
+    t.scrollLeft = target;
+    if (reduceMotion || Math.abs(target - from) < 1) return;
+
+    // Only the cards that are on screen at some point during the move.
+    const lo = Math.min(from, target);
+    const hi = Math.max(from, target) + t.clientWidth;
+    const origin = t.getBoundingClientRect().left - t.scrollLeft;
+    const cards = [...t.children].filter((el): el is HTMLElement => {
+      if (!(el instanceof HTMLElement)) return false;
+      const r = el.getBoundingClientRect();
+      return r.right - origin > lo && r.left - origin < hi;
+    });
+    if (cards.length === 0) return;
+    const shift = target - from;
+    const timing = springTiming("smooth");
+    const anims = cards.map((el) => el.animate([{ transform: `translateX(${shift}px)` }, { transform: "none" }], timing));
+    const g = { target, cards, anims };
+    glideRef.current = g;
+    anims[0].finished.then(
+      () => { if (glideRef.current === g) glideRef.current = null; },
+      () => { /* cancelled: a new move or the user took over */ }
+    );
   };
 
   return (

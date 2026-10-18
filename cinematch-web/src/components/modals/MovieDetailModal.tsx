@@ -159,6 +159,25 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
     };
   }, [isOpen]);
 
+  // The trailer belongs to one film. Opening another film inside the open
+  // sheet (More Like This, the series rail) keeps the sheet open, so without
+  // this "Watch trailer" replayed the first film's trailer for every film
+  // after it. `trailerFilmRef` also drops a reply that lands after a switch.
+  const filmId = movie?.tmdb_id ?? movie?.id ?? null;
+  const trailerFilmRef = useRef(filmId);
+  useEffect(() => {
+    trailerFilmRef.current = filmId;
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setShowTrailerPlayer(false);
+    setTrailerFetched(false);
+    setTrailerLoading(false);
+    setTrailerKey(null);
+    setSelectedTrailerLang(null);
+    setTrailerLanguages([]);
+    setTrailerVideos([]);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [filmId]);
+
   // Keep a stable ref to onClose
   const onCloseRef = useRef(onClose);
   useEffect(() => {
@@ -500,6 +519,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
     fetch(`/api/tmdb-trailer?id=${id}`)
       .then((r) => r.json())
       .then((d: { key: string | null; languages: Array<{ lang: string; label: string; key: string }>; videos?: TrailerVideo[] }) => {
+        if (trailerFilmRef.current !== id) return; // another film is showing now
         const langs = d.languages ?? [];
         setTrailerLanguages(langs);
         setTrailerVideos(d.videos ?? []);
@@ -510,8 +530,8 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
         setSelectedTrailerLang(key);
         if (key && langs.length <= 1) setShowTrailerPlayer(true);
       })
-      .catch(() => setTrailerFetched(true))
-      .finally(() => setTrailerLoading(false));
+      .catch(() => { if (trailerFilmRef.current === id) setTrailerFetched(true); })
+      .finally(() => { if (trailerFilmRef.current === id) setTrailerLoading(false); });
   };
 
   if (!movie) return null;
