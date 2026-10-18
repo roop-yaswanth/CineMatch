@@ -2,7 +2,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useEffect, useState, useRef } from "react";
 
 import { createPortal } from "react-dom";
-import { posterUrl, languageLabel, apiSimilarMovies, apiCredits, apiImdbTitle, readHistoryCache, writeHistoryCache, apiGetHistory, type Recommendation, type CastMember, type CrewMember, type ImdbTitle, type HistoryItem } from "@/lib/api";
+import { posterUrl, tmdbSrcSet, languageLabel, apiSimilarMovies, apiCredits, apiImdbTitle, readHistoryCache, writeHistoryCache, apiGetHistory, type Recommendation, type CastMember, type CrewMember, type ImdbTitle, type HistoryItem } from "@/lib/api";
 import { PersonDetailOverlay } from "./PersonDetailOverlay";
 import WatchProvidersPanel, { REGION_TO_COUNTRY, fetchWatchProviders } from "@/components/WatchProvidersPanel";
 import Reveal from "@/components/ui/Reveal";
@@ -1112,7 +1112,8 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
               onClick={() => {
                 const el = similarRowRef.current;
                 if (!el) return;
-                el.scrollBy({ left: -320, behavior: "smooth" });
+                // A page at a time, so the next cards arrive whole.
+                el.scrollBy({ left: -Math.round(el.clientWidth * 0.9), behavior: "smooth" });
               }}
               aria-label="Scroll similar movies left"
               style={{ width: "26px", height: "26px", borderRadius: "50%", border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.06)", color: "rgba(255,255,255,0.8)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
@@ -1123,7 +1124,8 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
               onClick={() => {
                 const el = similarRowRef.current;
                 if (!el) return;
-                el.scrollBy({ left: 320, behavior: "smooth" });
+                // A page at a time, so the next cards arrive whole.
+                el.scrollBy({ left: Math.round(el.clientWidth * 0.9), behavior: "smooth" });
               }}
               aria-label="Scroll similar movies right"
               style={{ width: "26px", height: "26px", borderRadius: "50%", border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.06)", color: "rgba(255,255,255,0.8)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
@@ -1135,10 +1137,10 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
       </div>
 
       {similarLoading && (
-        <div style={{ display: "flex", gap: "12px", overflowX: "hidden" }}>
-          {Array.from({ length: 9 }).map((_, i) => (
-            <div key={i} style={{ flexShrink: 0, width: "84px" }}>
-              <div className="skeleton-shimmer" style={{ width: "84px", paddingBottom: "126px", borderRadius: "10px" }} />
+        <div className="film-sim-row" style={{ overflowX: "hidden" }} aria-hidden>
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="film-sim-card">
+              <div className="film-sim-poster skeleton-shimmer" />
             </div>
           ))}
         </div>
@@ -1150,10 +1152,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
         </div>
       )}
       {!similarLoading && filteredSimilar.length > 0 && (
-        <div
-          ref={similarRowRef}
-          style={{ display: "flex", gap: "12px", overflowX: "auto", paddingBottom: "4px", msOverflowStyle: "none", scrollbarWidth: "none" }}
-        >
+        <div ref={similarRowRef} className="film-sim-row">
           {filteredSimilar.map((m) => (
             <SimilarCard
               key={m.tmdb_id ?? m.id}
@@ -1934,7 +1933,7 @@ function sheetMotion(isMobile: boolean) {
 
 function SimilarCard({ movie, onClick }: { movie: Recommendation; onClick: () => void }) {
   const fallbackSrc = "/poster_placeholder.svg";
-  const initialSrc = movie.poster_path ? posterUrl(movie.poster_path, "w185") : fallbackSrc;
+  const initialSrc = movie.poster_path ? posterUrl(movie.poster_path, "w342") : fallbackSrc;
   const [imgSrc, setImgSrc] = useState(initialSrc);
   const tmdbId = movie.tmdb_id ?? movie.id;
   const imdb = useImdbRating(tmdbId, movie.imdb_rating);
@@ -1947,60 +1946,23 @@ function SimilarCard({ movie, onClick }: { movie: Recommendation; onClick: () =>
   }, [initialSrc]);
 
   return (
-    <button
-      onClick={onClick}
-      style={{
-        flex: "0 0 90px",
-        width: "90px",
-        minWidth: "90px",
-        maxWidth: "90px",
-        background: "none",
-        border: "none",
-        outline: "none",
-        WebkitTapHighlightColor: "transparent",
-        padding: 0,
-        cursor: "pointer",
-        textAlign: "left",
-        display: "flex",
-        flexDirection: "column",
-      }}
-    >
-      <div
-        style={{
-          width: "100%",
-          aspectRatio: "2 / 3",
-          borderRadius: "10px",
-          overflow: "hidden",
-          background: "var(--color-surface)",
-          position: "relative",
-        }}
-      >
+    <button type="button" className="film-sim-card" onClick={onClick}>
+      <div className="film-sim-poster">
         <img
           src={imgSrc}
+          srcSet={tmdbSrcSet(imgSrc, [185, 342, 500])}
+          // Matches .film-sim-card: ~40% of a phone screen, ~210px on desktop.
+          sizes="(max-width: 899px) 42vw, 230px"
           alt={movie.title}
-          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+          loading="lazy"
+          decoding="async"
           onError={() => {
             if (imgSrc !== fallbackSrc) setImgSrc(fallbackSrc);
           }}
         />
         {award && <AwardPill award={award.award} year={award.year} />}
       </div>
-      <p
-        style={{
-          margin: "6px 0 0",
-          fontSize: "10px",
-          fontWeight: 500,
-          color: "var(--color-text-secondary)",
-          lineHeight: 1.3,
-          minHeight: "26px",
-          display: "-webkit-box",
-          WebkitLineClamp: 2,
-          WebkitBoxOrient: "vertical",
-          overflow: "hidden",
-        }}
-      >
-        {movie.title}
-      </p>
+      <p className="film-sim-title">{movie.title}</p>
       {(imdb || movie.year) && (
         <p className="similar-card-meta">
           {imdb && <Score source="imdb" value={imdb} size="sm" />}
