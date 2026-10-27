@@ -1,0 +1,69 @@
+name: CI
+
+# Checks every pull request and every push to main. The mirror to the
+# deploy repo (Vercel builds from there) runs only after the checks pass.
+on:
+  pull_request:
+    paths:
+      - 'cinematch-web/**'
+      - '.github/workflows/ci.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'cinematch-web/**'
+      - '.github/workflows/ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer push to a PR supersedes the old run; main always finishes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cinematch-web
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      # Placeholders: every route that reads these is dynamic, so the build
+      # never calls the backend or TMDB.
+      HF_API_URL: https://backend.invalid
+      TMDB_BEARER_TOKEN: ci-placeholder
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: cinematch-web/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npx tsc --noEmit -p .
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+  deploy:
+    needs: frontend
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Push folder to another repository
+        uses: cpina/github-action-push-to-another-repository@main
+        env:
+          API_TOKEN_GITHUB: ${{ secrets.API_TOKEN_GITHUB }}
+        with:
+          source-directory: 'cinematch-web'
+          destination-github-username: 'Yash-render'
+          destination-repository-name: 'cinematch-web'
+          user-email: 'roopyaswanth1729@gmail.com'
+          target-branch: main
