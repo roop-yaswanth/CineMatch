@@ -24,12 +24,15 @@ import {
   type UserSession,
 } from "@/lib/api";
 import { preferencesFromProfile, recommendationId } from "@/domain/types/movie";
-import { crossLanguageTargets, pickAnchors, type TasteAnchor } from "@/lib/taste";
+import { anchorRailLanguages, blendAnchorMatches, crossLanguageTargets, pickAnchors, type TasteAnchor } from "@/lib/taste";
 import type { Collection } from "@/components/dashboard/CollectionOverlay";
 import type { DetailMovie } from "@/components/modals/MovieDetailModal";
 
 export type RecommendationAction = "love" | "like" | "dislike" | "remove" | "watchlist" | "skip" | "remove_rating" | "remove_watchlist" | "not_watched";
 export type StackId = "hollywood" | "matched" | "other" | string;
+
+/** The gated pools' own floor (`_CROSSLANG_MIN_RATING`). */
+const ANCHOR_MIN_IMDB = 6.3;
 
 /** "Because you liked {anchor}" rail source: titles similar to one the user rated up. */
 export interface AnchorRail {
@@ -791,18 +794,33 @@ export function useRecommendations(
     if (!session?.session_id || anchors.length === 0) return;
     let cancelled = false;
     const langs = (preferences.languages ?? []).filter(Boolean);
+    const classicsOn = !!preferences.include_classics;
+    // Matches come from the backend's quality-gated language pools (IMDb 6.3+).
+    // The older similar-titles search is only the fallback for an anchor the
+    // pools can't place, and keeps only titles at that bar: its relaxed tiers
+    // reach down to 5.0.
+    const loadRail = async (a: TasteAnchor): Promise<Recommendation[]> => {
+      const railLangs = anchorRailLanguages(a, langs);
+      if (railLangs.length) {
+        const byLanguage = await apiCrossLanguage(a.tmdbId, railLangs, 16, classicsOn, true);
+        const blended = blendAnchorMatches(byLanguage, a.language ?? "");
+        if (blended.length) return blended;
+      }
+      const similar = await apiSimilarMovies(a.tmdbId, session.session_id, 30, {
+        title: a.title,
+        year: a.year,
+        lang: a.language,
+        genres: a.genre ? [a.genre] : undefined,
+        // Keep anchor rails inside the user's languages (dashboard rule:
+        // only the World rail may source outside them).
+        preferredLanguages: langs.length ? langs : undefined,
+        selectedLanguagesOnly: langs.length > 0,
+      });
+      return similar.filter((m) => (m.imdb_rating ?? 0) >= ANCHOR_MIN_IMDB);
+    };
     Promise.all(
       anchors.map((a) =>
-        apiSimilarMovies(a.tmdbId, session.session_id, 30, {
-          title: a.title,
-          year: a.year,
-          lang: a.language,
-          genres: a.genre ? [a.genre] : undefined,
-          // Keep anchor rails inside the user's languages (dashboard rule:
-          // only the World rail may source outside them).
-          preferredLanguages: langs.length ? langs : undefined,
-          selectedLanguagesOnly: langs.length > 0,
-        })
+        loadRail(a)
           .then((movies) => ({ anchor: a, movies }))
           .catch(() => ({ anchor: a, movies: [] as Recommendation[] }))
       )
@@ -810,7 +828,7 @@ export function useRecommendations(
       if (!cancelled) setAnchorRails(rails.filter((r) => r.movies.length > 0));
     });
     return () => { cancelled = true; };
-  }, [anchors, preferences.languages, session.session_id]);
+  }, [anchors, preferences.languages, preferences.include_classics, session.session_id]);
 
   // One rated title, bridged into the user's other preferred languages.
   // Prefers a title not already anchoring a "Because you liked" rail.

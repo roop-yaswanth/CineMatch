@@ -1187,11 +1187,12 @@ export async function apiCrossLanguage(
   tmdbId: number,
   languages: string[],
   perLang = 8,
-  classics = false
+  classics = false,
+  includeOwn = false
 ): Promise<Record<string, Recommendation[]>> {
   const langs = [...new Set(languages.map((l) => l.toLowerCase()))].sort().slice(0, 4);
   if (!tmdbId || langs.length === 0) return {};
-  const key = `${tmdbId}:${langs.join(",")}:${perLang}:${classics ? 1 : 0}`;
+  const key = `${tmdbId}:${langs.join(",")}:${perLang}:${classics ? 1 : 0}:${includeOwn ? 1 : 0}`;
   const cached = crossLangCache.get(key);
   if (cached) return cached;
   const params = new URLSearchParams({
@@ -1200,6 +1201,7 @@ export async function apiCrossLanguage(
     per_lang: String(perLang),
   });
   if (classics) params.set("classics", "true");
+  if (includeOwn) params.set("include_own", "true");
   try {
     const data = await request<{ results?: Record<string, Recommendation[]> }>(`/api/movies/crosslang?${params.toString()}`);
     const results = data.results ?? {};

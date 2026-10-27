@@ -204,3 +204,31 @@ export function crossLanguageTargets(anchor: TasteAnchor, preferred: string[]): 
   if (!own) return [];
   return [...new Set(preferred.map((l) => l.toLowerCase()))].filter((l) => l && l !== own).slice(0, 4);
 }
+
+/** Languages a "Because you liked" rail draws from: the anchor's own first
+ *  when the user prefers it (or set no preference), then their others, at
+ *  most 4. Rails stay inside the preferred languages. */
+export function anchorRailLanguages(anchor: TasteAnchor, preferred: string[]): string[] {
+  const own = (anchor.language ?? "").toLowerCase();
+  const prefs = [...new Set(preferred.map((l) => l.toLowerCase()))].filter(Boolean);
+  if (prefs.length === 0) return own ? [own] : [];
+  return (prefs.includes(own) ? [own, ...prefs.filter((l) => l !== own)] : prefs).slice(0, 4);
+}
+
+/** One rail from per-language matches: two of the anchor's own language for
+ *  every one of the others (taken in turn), so the rail reads as "more like
+ *  it" while still crossing languages. */
+export function blendAnchorMatches(byLanguage: Record<string, Recommendation[]>, ownLanguage: string): Recommendation[] {
+  const own = [...(byLanguage[ownLanguage.toLowerCase()] ?? [])];
+  const others = Object.entries(byLanguage)
+    .filter(([lang]) => lang !== ownLanguage.toLowerCase())
+    .map(([, movies]) => [...movies]);
+  const out: Recommendation[] = [];
+  let turn = 0;
+  while (own.length || others.some((l) => l.length)) {
+    for (let i = 0; i < 2 && own.length; i++) out.push(own.shift()!);
+    const live = others.filter((l) => l.length);
+    if (live.length) out.push(live[turn++ % live.length].shift()!);
+  }
+  return out;
+}
