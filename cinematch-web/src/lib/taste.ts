@@ -26,8 +26,11 @@ export interface TasteAnchor {
 const POSITIVE = new Set(["love", "like"]);
 
 /** BGE-M3 cosine (overview embeddings) above which a pick reads as "like"
- *  a rated title. The backend sends the nearest one whatever its cosine. */
-const LIKE_MIN_SIM = 0.6;
+ *  a rated title. The backend sends the nearest one whatever its cosine.
+ *  Every pick's nearest is ≥ ~0.58 (median ~0.68): from ~0.73 the pairs
+ *  read right (Encanto ← Coco 0.74), below ~0.70 they mostly don't
+ *  (Wonder ← Interstellar 0.69). Keeps roughly the top quarter. */
+const LIKE_MIN_SIM = 0.73;
 
 function rankKeys(counts: Map<string, number>, min = 1): string[] {
   return [...counts.entries()]
