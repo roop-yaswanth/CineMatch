@@ -31,8 +31,10 @@ import type { DetailMovie } from "@/components/modals/MovieDetailModal";
 export type RecommendationAction = "love" | "like" | "dislike" | "remove" | "watchlist" | "skip" | "remove_rating" | "remove_watchlist" | "not_watched";
 export type StackId = "hollywood" | "matched" | "other" | string;
 
-/** The gated pools' own floor (`_CROSSLANG_MIN_RATING`). */
+/** The gated pools' own floor (`_CROSSLANG_MIN_RATING` / `_CROSSLANG_MIN_VOTES`):
+ *  a 6.3 from a few hundred votes is not a verdict yet. */
 const ANCHOR_MIN_IMDB = 6.3;
+const ANCHOR_MIN_VOTES = 1000;
 
 /** "Because you liked {anchor}" rail source: titles similar to one the user rated up. */
 export interface AnchorRail {
@@ -797,8 +799,8 @@ export function useRecommendations(
     const classicsOn = !!preferences.include_classics;
     // Matches come from the backend's quality-gated language pools (IMDb 6.3+).
     // The older similar-titles search is only the fallback for an anchor the
-    // pools can't place, and keeps only titles at that bar: its relaxed tiers
-    // reach down to 5.0.
+    // pools can't place, and keeps only titles at that bar (rating and votes):
+    // its relaxed tiers reach down to 5.0 with no vote floor.
     const loadRail = async (a: TasteAnchor): Promise<Recommendation[]> => {
       const railLangs = anchorRailLanguages(a, langs);
       if (railLangs.length) {
@@ -816,7 +818,7 @@ export function useRecommendations(
         preferredLanguages: langs.length ? langs : undefined,
         selectedLanguagesOnly: langs.length > 0,
       });
-      return similar.filter((m) => (m.imdb_rating ?? 0) >= ANCHOR_MIN_IMDB);
+      return similar.filter((m) => (m.imdb_rating ?? 0) >= ANCHOR_MIN_IMDB && (m.imdb_votes ?? 0) >= ANCHOR_MIN_VOTES);
     };
     Promise.all(
       anchors.map((a) =>
