@@ -3321,6 +3321,25 @@ a[role="button"]:active,
   line-height: 1.35;
 }
 
+/* Why this card is in the rail ("Like Drishyam"): one quiet line, so the
+   recommender's reasoning shows without competing with the artwork. */
+.poster-info-reason {
+  margin: 3px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--color-text-secondary);
+}
+
+@media (min-width: 900px) {
+  .poster-info-reason {
+    font-size: 12px;
+  }
+}
+
 /* The IMDb rating lives in the caption under the poster (as on grid
    cards), so the artwork carries only the award pill. */
 .shelf-meta-rating {
@@ -3567,6 +3586,25 @@ a[role="button"]:active,
   color: #ff6b5a;
 }
 
+.hero-title-btn {
+  display: flex;
+  align-items: flex-end;
+  min-height: 54px;
+  margin: 4px 0 8px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.hero-title-btn:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 4px;
+}
+
 .hero-why {
   margin: 10px 0 0;
   font-size: 13.5px;
@@ -3731,9 +3769,13 @@ a[role="button"]:active,
   inset: 0;
 }
 
+/* Only the pictures drift (the still and the trailer): the copy scrolls with
+   the page, or it would slide down over the first rail while the dots stay.
+   `translate` composes with the still's Ken Burns `transform`. */
 @supports (animation-timeline: scroll()) {
   @media (prefers-reduced-motion: no-preference) {
-    .hero-parallax {
+    .hero-parallax .hero-art,
+    .hero-parallax .hero-trailer {
       animation: hero-parallax linear both;
       animation-timeline: scroll(root block);
       animation-range: 0px 667px;
@@ -3742,8 +3784,8 @@ a[role="button"]:active,
 }
 
 @keyframes hero-parallax {
-  from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(0, 120px, 0); }
+  from { translate: 0 0; }
+  to { translate: 0 120px; }
 }
 
 /* Positioned by DesktopNavTabs (transform + width over the active tab). */
@@ -3922,26 +3964,6 @@ a[role="button"]:active,
   }
 
   .likes-row-search {
-    display: none;
-  }
-}
-
-/* Mobile hero actions: one row — [More info] [bookmark] [react]. */
-@media (max-width: 899px) {
-  .hero-watchlist-btn {
-    width: 44px;
-    min-width: 44px;
-    padding: 0 !important;
-    justify-content: center;
-    border-radius: 999px;
-  }
-
-  .hero-watchlist-btn svg {
-    width: 17px;
-    height: 17px;
-  }
-
-  .hero-watchlist-btn .hero-btn-label {
     display: none;
   }
 }
@@ -4896,7 +4918,8 @@ a[role="button"]:active,
   /* No parallax on phones: the copy sits in a tight box under the media,
      so drifting the layer down pushed the title and buttons into the
      first rail's heading while scrolling. */
-  .hero-parallax {
+  .hero-parallax .hero-art,
+  .hero-parallax .hero-trailer {
     animation: none !important;
   }
 

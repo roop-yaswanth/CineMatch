@@ -11,6 +11,8 @@ export interface TasteSignals {
   topGenres: string[];
   /** Original languages of loved/liked titles, most frequent first. */
   topLanguages: string[];
+  /** Loved then liked titles, newest first: what a card can be "like". */
+  rated: { title: string; genre?: string; language?: string }[];
 }
 
 export interface TasteAnchor {
@@ -39,7 +41,12 @@ export function deriveTaste(history: HistoryItem[]): TasteSignals {
     if (h.primary_genre) genres.set(h.primary_genre, (genres.get(h.primary_genre) ?? 0) + w);
     if (h.original_language) langs.set(h.original_language, (langs.get(h.original_language) ?? 0) + w);
   }
-  return { topGenres: rankKeys(genres, 2), topLanguages: rankKeys(langs, 2) };
+  const rated = ["love", "like"].flatMap((r) =>
+    history
+      .filter((h) => h.rating === r && h.title)
+      .map((h) => ({ title: h.title, genre: h.primary_genre, language: h.original_language }))
+  );
+  return { topGenres: rankKeys(genres, 2), topLanguages: rankKeys(langs, 2), rated };
 }
 
 /**
@@ -109,4 +116,66 @@ export function whyForYou(m: Recommendation, taste: TasteSignals | null): string
   if (rating >= 8 && votes >= 20_000) return `IMDb ${rating.toFixed(1)} from ${formatVotes(votes)} viewers`;
   if (year >= CURRENT_YEAR - 1) return "New this year and picked for your profile";
   return undefined;
+}
+
+/** What a rail is already about, so its cards don't repeat its header. */
+export interface RailTheme {
+  genre?: string;
+  language?: string;
+  fresh?: boolean;
+  gems?: boolean;
+}
+
+/** Same reason on at most this many cards of one rail. */
+const REASON_REPEAT_CAP = 3;
+
+/**
+ * One short line per poster on why it is in this rail: every line is a fact
+ * (a model signal above the top-quartile cut, a rated title it shares genre
+ * and language with, release year, vote mass), never a made-up percentage.
+ * Short enough for a phone card (~106px). Cards with nothing true and new
+ * to say get no line.
+ */
+export function cardReasons(movies: Recommendation[], taste: TasteSignals | null, theme: RailTheme = {}): Recommendation[] {
+  const used = new Map<string, number>();
+  const likeUsed = new Map<string, number>();
+  return movies.map((m) => {
+    const genres = m.genres?.length ? m.genres : m.primary_genre ? [m.primary_genre] : [];
+    const lang = m.original_language ?? "";
+    const sem = m.semantic_score ?? 0;
+    const cf = m.cf_score ?? 0;
+    const votes = m.imdb_votes ?? 0;
+    const year = typeof m.year === "number" ? m.year : parseInt(String(m.year ?? ""), 10);
+    const candidates: string[] = [];
+
+    // A title the user rated that this card shares its genre and language
+    // with, and the semantic model puts it close to what they love.
+    if (sem >= 0.4 && taste) {
+      const near =
+        taste.rated.find((r) => r.genre && r.genre === m.primary_genre && r.language === lang && r.title !== m.title) ??
+        taste.rated.find((r) => r.genre && genres.includes(r.genre) && r.language === lang && r.title !== m.title);
+      if (near && (likeUsed.get(near.title) ?? 0) < REASON_REPEAT_CAP) candidates.push(`Like ${near.title}`);
+    }
+    if (cf >= 0.75) candidates.push("Your crowd loves it");
+    if (sem >= 0.75) candidates.push("Your kind of story");
+    if (!theme.gems && votes > 0 && votes < 5_000 && (m.imdb_rating ?? 0) >= 7.3) candidates.push("Under the radar");
+    if (!theme.fresh && year >= CURRENT_YEAR - 1) candidates.push("New this year");
+    if (!theme.language && lang && lang !== "en" && taste?.topLanguages.slice(0, 2).includes(lang)) {
+      candidates.push(`More ${languageLabel(lang)} for you`);
+    }
+    // Last resort, and only the single most-loved genre: most films are a
+    // drama or an action film, so a broader match says nothing.
+    const favGenre = taste?.topGenres[0];
+    if (favGenre && favGenre !== theme.genre && genres.includes(favGenre)) candidates.push(`${favGenre}, your top genre`);
+
+    // "Like …" lines are capped per title above; the rest per line.
+    const pick = candidates.find((c) => c.startsWith("Like ") || (used.get(c) ?? 0) < REASON_REPEAT_CAP);
+    if (!pick) return m;
+    used.set(pick, (used.get(pick) ?? 0) + 1);
+    if (pick.startsWith("Like ")) {
+      const t = pick.slice(5);
+      likeUsed.set(t, (likeUsed.get(t) ?? 0) + 1);
+    }
+    return { ...m, cardReason: pick };
+  });
 }

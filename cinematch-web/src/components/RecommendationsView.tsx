@@ -283,18 +283,6 @@ export default function RecommendationsView({
     },
     [trackRailEvent, handleQuickAction]
   );
-  const handleHeroAction = useCallback(
-    (m: Recommendation, a: QuickAction) => handleQuickAction(m, a),
-    [handleQuickAction]
-  );
-  const handleHeroWatchlist = useCallback(
-    (m: Recommendation) => handleQuickAction(m, "watchlist"),
-    [handleQuickAction]
-  );
-  const handleHeroLike = useCallback(
-    (m: Recommendation) => handleQuickAction(m, "like"),
-    [handleQuickAction]
-  );
 
   // Hero ambient underglow — colours are written straight to the layer so a
   // slide change never re-renders the dashboard.
@@ -383,9 +371,6 @@ export default function RecommendationsView({
               movies={heroMovies}
               seenIds={seenMovieIds}
               onOpenDetail={openMovieDetail}
-              onWatchlist={handleHeroWatchlist}
-              onLike={handleHeroLike}
-              onAction={handleHeroAction}
               onPalette={applyPalette}
             />
           )}

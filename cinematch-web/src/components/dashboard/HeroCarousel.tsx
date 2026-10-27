@@ -11,7 +11,6 @@ import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { fetchTrailerKey, posterUrl, languageLabel, recommendationId, type Recommendation } from "@/lib/api";
 import { useBackdrop, usePoster, useTitleLogo } from "@/lib/usePoster";
 import HeroTrailer from "@/components/dashboard/HeroTrailer";
-import { emojiBurst } from "@/lib/emojiBurst";
 import { heroPalette, paletteSourceFor, type HeroPalette } from "@/lib/heroPalette";
 import { useHeroTrailersHeld, useHeroTrailersPaused } from "@/lib/heroTrailerHold";
 import { setTrailerConsent, useTrailerConsent } from "@/lib/privacy";
@@ -82,29 +81,23 @@ interface Props {
   movies: Recommendation[];
   seenIds?: Set<number>;
   onOpenDetail: (movie: Recommendation) => void;
-  onWatchlist?: (movie: Recommendation) => void;
-  onLike?: (movie: Recommendation) => void;
-  onAction?: (movie: Recommendation, action: "dislike" | "like" | "love" | "watchlist") => void;
   /** Dominant colours of the showing slide's artwork (null = no clear tint). */
   onPalette?: (palette: HeroPalette | null) => void;
 }
 
-export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlist, onLike, onAction, onPalette }: Props) {
-  const [dismissedIds, setDismissedIds] = useState<Set<number>>(new Set());
-
+export default function HeroCarousel({ movies, seenIds, onOpenDetail, onPalette }: Props) {
   const activeMovies = useMemo(
     () => {
       const uniqueIds = new Set<number>();
       return movies.filter((m) => {
         const id = Number(recommendationId(m));
         if (uniqueIds.has(id)) return false;
-        if (dismissedIds.has(id)) return false;
         if (seenIds && seenIds.has(id)) return false;
         uniqueIds.add(id);
         return true;
       });
     },
-    [movies, dismissedIds, seenIds]
+    [movies, seenIds]
   );
   const items = useMemo(() => activeMovies.slice(0, MAX_ITEMS), [activeMovies]);
 
@@ -337,36 +330,6 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
     [items.length]
   );
 
-  const handleActionInternal = useCallback(
-    (m: Recommendation, action: "dislike" | "like" | "love" | "watchlist") => {
-      const id = Number(recommendationId(m));
-      if (id) {
-        setDismissedIds((prev) => new Set(prev).add(id));
-      }
-      if (onAction) {
-        onAction(m, action);
-      } else if (action === "watchlist" && onWatchlist) {
-        onWatchlist(m);
-      } else if (onLike) {
-        onLike(m);
-      }
-    },
-    [onAction, onWatchlist, onLike]
-  );
-
-  const handleWatchlistInternal = useCallback(
-    (m: Recommendation) => {
-      const id = Number(recommendationId(m));
-      if (id) {
-        setDismissedIds((prev) => new Set(prev).add(id));
-      }
-      if (onWatchlist) {
-        onWatchlist(m);
-      }
-    },
-    [onWatchlist]
-  );
-
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
   const suppressTouchClickRef = useRef(false);
@@ -416,9 +379,6 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onWatchlis
       trailerPlaying={trailerPlaying}
       onPalette={onPalette}
       onOpenDetail={onOpenDetail}
-      onWatchlist={handleWatchlistInternal}
-      onLike={(m) => handleActionInternal(m, "like")}
-      onAction={handleActionInternal}
       staticOnTouch={isTouch}
       liteImages={lowEnd}
     />
@@ -658,9 +618,6 @@ function HeroSlide({
   trailerPlaying,
   onPalette,
   onOpenDetail,
-  onWatchlist,
-  onLike,
-  onAction,
   staticOnTouch,
   liteImages,
 }: {
@@ -672,9 +629,6 @@ function HeroSlide({
   trailerPlaying: boolean;
   onPalette?: (palette: HeroPalette | null) => void;
   onOpenDetail: (m: Recommendation) => void;
-  onWatchlist?: (m: Recommendation) => void;
-  onLike?: (m: Recommendation) => void;
-  onAction?: (m: Recommendation, action: "dislike" | "like" | "love" | "watchlist") => void;
   staticOnTouch: boolean;
   /** Low-end device: no 4K backdrop rendition. */
   liteImages: boolean;
@@ -772,13 +726,13 @@ function HeroSlide({
             </span>
           )}
 
-          <div
-            style={{
-              minHeight: "54px",
-              display: "flex",
-              alignItems: "flex-end",
-              margin: "4px 0 8px",
-            }}
+          {/* The title opens the film: clicks anywhere on the hero do too
+              (HeroCarousel), this keeps it reachable from the keyboard. */}
+          <button
+            type="button"
+            className="hero-title-btn"
+            aria-label={`${movie.title} — open details`}
+            onClick={() => onOpenDetail({ ...movie, reason: undefined })}
           >
             {liveLogo ? (
               <img
@@ -796,8 +750,9 @@ function HeroSlide({
                 }}
               />
             ) : (
-              <h2
+              <span
                 style={{
+                  display: "block",
                   margin: 0,
                   fontSize: "clamp(24px, 5vw, 40px)",
                   fontWeight: 800,
@@ -809,9 +764,9 @@ function HeroSlide({
                 }}
               >
                 {movie.title}
-              </h2>
+              </span>
             )}
-          </div>
+          </button>
 
           {(chips.length > 0 || score || award) && (
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 10 }}>
@@ -850,49 +805,7 @@ function HeroSlide({
             </p>
           )}
 
-          <div style={{ display: "flex", alignItems: "center", gap: "8px 10px", marginTop: 18, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{ minHeight: 44, padding: "0 clamp(12px, 3vw, 20px)", whiteSpace: "nowrap" }}
-              onClick={() => {
-                onOpenDetail({ ...movie, reason: undefined });
-              }}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2" />
-                <line x1="12" y1="8" x2="12" y2="12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                <circle cx="12" cy="16" r="1" fill="currentColor" />
-              </svg>
-              More info
-            </button>
-            {onWatchlist && (
-              <button
-                type="button"
-                className="btn btn-secondary hero-watchlist-btn"
-                style={{ minHeight: 44, padding: "0 clamp(12px, 2.5vw, 18px)", whiteSpace: "nowrap" }}
-                aria-label={`Add ${movie.title} to watchlist`}
-                onClick={(e) => {
-                  emojiBurst(e.currentTarget, "watchlist");
-                  onWatchlist(movie);
-                }}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-                </svg>
-                <span className="hero-btn-label">Watchlist</span>
-              </button>
-            )}
-            {(onAction || onLike) && (
-              <HeroReactionButton
-                movie={movie}
-                onAction={onAction}
-                onLike={onLike}
-              />
-            )}
-          </div>
-
-          {/* Desktop: under the actions (phones/tablets show it below the
+          {/* Desktop: under the copy (phones/tablets show it below the
               hero instead — see HeroCarousel). */}
           {askTrailerConsent && <TrailerConsentPrompt className="hero-consent--inline" />}
         </motion.div>
@@ -920,164 +833,6 @@ function TrailerConsentPrompt({ className }: { className: string }) {
           Not now
         </button>
       </span>
-    </div>
-  );
-}
-
-function HeroReactionButton({
-  movie,
-  onAction,
-  onLike,
-}: {
-  movie: Recommendation;
-  onAction?: (movie: Recommendation, action: "dislike" | "like" | "love" | "watchlist") => void;
-  onLike?: (movie: Recommendation) => void;
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const timeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  const handleMouseEnter = () => {
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    setIsOpen(true);
-  };
-
-  const handleMouseLeave = () => {
-    timeoutRef.current = setTimeout(() => {
-      setIsOpen(false);
-    }, 200);
-  };
-
-  // Close tray when clicking/tapping outside on touch/mobile screens
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleClickOutside = (e: MouseEvent | TouchEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    document.addEventListener("touchstart", handleClickOutside, { passive: true });
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-      document.removeEventListener("touchstart", handleClickOutside);
-    };
-  }, [isOpen]);
-
-  const handleSelect = (action: "dislike" | "like" | "love") => {
-    setIsOpen(false);
-    if (onAction) onAction(movie, action);
-    else if (onLike) onLike(movie);
-  };
-
-  const handleTriggerClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setIsOpen((prev) => !prev);
-  };
-
-  return (
-    <div
-      ref={containerRef}
-      className="shelf-reaction-group"
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-      style={{ position: "relative", zIndex: 20 }}
-    >
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            className="shelf-reaction-tray"
-            initial={{ opacity: 0, y: 8, scale: 0.9, x: "-50%" }}
-            animate={{ opacity: 1, y: 0, scale: 1, x: "-50%" }}
-            exit={{ opacity: 0, y: 6, scale: 0.9, x: "-50%" }}
-            transition={{ duration: 0.16, ease: "easeOut" }}
-            style={{
-              position: "absolute",
-              bottom: "calc(100% + 10px)",
-              left: "50%",
-              pointerEvents: "auto",
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "6px 10px",
-              borderRadius: 999,
-              background: "rgba(12, 14, 20, 0.96)",
-              backdropFilter: "blur(16px)",
-              WebkitBackdropFilter: "blur(16px)",
-              border: "1px solid rgba(255, 255, 255, 0.2)",
-              boxShadow: "0 12px 28px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.4)",
-              zIndex: 50,
-            }}
-            role="group"
-            aria-label="Reaction options"
-          >
-            <button
-              type="button"
-              className="shelf-reaction-item"
-              aria-label={`Dislike ${movie.title}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                emojiBurst(e.currentTarget, "dislike");
-                handleSelect("dislike");
-              }}
-              style={{ width: 36, height: 36, fontSize: 20 }}
-            >
-              <span aria-hidden>🙁</span>
-              <span className="shelf-tooltip">Not for me</span>
-            </button>
-            <button
-              type="button"
-              className="shelf-reaction-item"
-              aria-label={`Like ${movie.title}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                emojiBurst(e.currentTarget, "like");
-                handleSelect("like");
-              }}
-              style={{ width: 36, height: 36, fontSize: 20 }}
-            >
-              <span aria-hidden>😀</span>
-              <span className="shelf-tooltip">I like this</span>
-            </button>
-            <button
-              type="button"
-              className="shelf-reaction-item"
-              aria-label={`Love ${movie.title}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                emojiBurst(e.currentTarget, "love");
-                handleSelect("love");
-              }}
-              style={{ width: 36, height: 36, fontSize: 20 }}
-            >
-              <span aria-hidden>😍</span>
-              <span className="shelf-tooltip">Love this!</span>
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <button
-        type="button"
-        className="btn btn-secondary hero-rate-btn"
-        style={{
-          minHeight: 44,
-          minWidth: 44,
-          padding: "0 clamp(10px, 2vw, 16px)",
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 6,
-          borderRadius: 999,
-          whiteSpace: "nowrap",
-        }}
-        aria-label={`Rate ${movie.title}`}
-        aria-expanded={isOpen}
-        onClick={handleTriggerClick}
-      >
-        <span aria-hidden style={{ fontSize: 18, lineHeight: 1 }}>😀</span>
-        <span className="desktop-only" style={{ fontSize: 13, fontWeight: 600 }}>Rate</span>
-      </button>
     </div>
   );
 }

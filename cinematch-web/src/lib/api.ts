@@ -261,6 +261,8 @@ export interface Recommendation {
   reason?: string;
   /** Client-only billboard label ("Top pick for you", "Trending now"). */
   kicker?: string;
+  /** Client-only one-line reason under a rail poster ("Like Drishyam"). */
+  cardReason?: string;
   original_language?: string;
   director?: string;
   imdb_rating?: number;

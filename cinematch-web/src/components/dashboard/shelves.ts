@@ -7,7 +7,7 @@ import {
   type RecommendationPreferences,
   type TrendingHeroResponse,
 } from "@/lib/api";
-import { whyForYou, type TasteAnchor, type TasteSignals } from "@/lib/taste";
+import { cardReasons, whyForYou, type RailTheme, type TasteAnchor, type TasteSignals } from "@/lib/taste";
 
 export interface StackLike {
   id: string;
@@ -789,7 +789,18 @@ export function buildShelves(
     });
   }
 
-  return { heroMovies, shelves };
+  // One-line reasons under the posters of every recommender rail. The theme
+  // keeps a card from repeating what its rail header already says.
+  const themes: Record<string, RailTheme> = { fresh: { fresh: true }, gems: { gems: true }, hollywood: { language: "en" } };
+  topGenres.forEach((genre, i) => { themes[`genre-${i}`] = { genre }; });
+  for (const rail of regionalRails) themes[rail.key === "matched" ? "matched" : `matched-${rail.key}`] = { language: rail.key };
+  const annotated = shelves.map((shelf) => ({
+    ...shelf,
+    movies: cardReasons(shelf.movies, taste, themes[shelf.id]),
+    fullMovies: shelf.fullMovies && cardReasons(shelf.fullMovies, taste, themes[shelf.id]),
+  }));
+
+  return { heroMovies, shelves: annotated };
 }
 
 /* ── Award winners rail ───────────────────────────────────────────────────

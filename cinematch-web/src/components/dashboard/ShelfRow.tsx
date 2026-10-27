@@ -372,6 +372,7 @@ const PosterCard = memo(function PosterCard({
                 </span>
               ))}
           </p>
+          {movie.cardReason && <p className="poster-info-reason">{movie.cardReason}</p>}
         </div>
       </div>
 
