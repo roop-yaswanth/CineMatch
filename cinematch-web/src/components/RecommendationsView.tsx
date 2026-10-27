@@ -70,6 +70,7 @@ export default function RecommendationsView({
     seenMovieIds,
     history,
     anchorRails,
+    crossLanguageRail,
     handleAction,
     loadMoreForCollection,
     refresh,
@@ -130,8 +131,8 @@ export default function RecommendationsView({
 
   const taste = useMemo(() => deriveTaste(history), [history]);
   const { shelves: recShelves, heroMovies } = useMemo(
-    () => buildShelves(stacks, preferences, trendingHero, seenMovieIds, anchorRails, taste),
-    [stacks, preferences, trendingHero, seenMovieIds, anchorRails, taste]
+    () => buildShelves(stacks, preferences, trendingHero, seenMovieIds, anchorRails, taste, crossLanguageRail),
+    [stacks, preferences, trendingHero, seenMovieIds, anchorRails, taste, crossLanguageRail]
   );
 
   // Load awards a page at a time. The cursor counts Wikidata candidates,

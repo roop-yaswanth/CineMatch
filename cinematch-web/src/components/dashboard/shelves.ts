@@ -222,13 +222,24 @@ export interface AnchorRailInput {
   movies: Recommendation[];
 }
 
+export interface CrossLanguageRailInput {
+  anchor: TasteAnchor;
+  byLanguage: Record<string, Recommendation[]>;
+}
+
+/** "Telugu", "Telugu & Tamil", "Telugu, Tamil & Malayalam". */
+function joinLabels(labels: string[]): string {
+  return labels.length <= 1 ? labels.join("") : `${labels.slice(0, -1).join(", ")} & ${labels[labels.length - 1]}`;
+}
+
 export function buildShelves(
   stacks: StackLike[],
   preferences: RecommendationPreferences,
   trendingHero?: TrendingHeroResponse | null,
   seenIds?: Set<number>,
   anchorRails: AnchorRailInput[] = [],
-  taste: TasteSignals | null = null
+  taste: TasteSignals | null = null,
+  crossLanguage: CrossLanguageRailInput | null = null
 ): { heroMovies: Recommendation[]; shelves: Shelf[] } {
   const byId = new Map<string, StackLike>();
   for (const s of stacks) byId.set(s.id, s);
@@ -565,6 +576,34 @@ export function buildShelves(
     });
   });
 
+  /* ── 1a′ · One loved title, matched in the user's other languages ──
+     The recommender's multilingual embeddings at work: Parasite → its
+     closest Telugu, Tamil and Malayalam films. Languages alternate so none
+     takes the whole row; each language's best match says so. */
+  if (crossLanguage) {
+    const perLang = Object.entries(crossLanguage.byLanguage)
+      .map(([lang, arr]) => ({ lang, movies: arr.filter((m) => !usedIds.has(recommendationId(m))) }))
+      .filter((l) => l.movies.length > 0);
+    const firstOfLang = new Set(perLang.map((l) => recommendationId(l.movies[0])));
+    const labelled = interleaveRoundRobin(perLang.map((l) => l.movies)).map((m) =>
+      firstOfLang.has(recommendationId(m))
+        ? { ...m, cardReason: `Closest ${languageLabel(m.original_language ?? "")} match` }
+        : m
+    );
+    const taken = takeFrom(labelled, THEME_VISIBLE, { minNeeded: 6, skipHitLead: true });
+    if (taken) {
+      const shown = [...new Set(taken.movies.map((m) => (m.original_language ?? "").toLowerCase()))].filter(Boolean);
+      shelves.push({
+        id: "crosslang",
+        eyebrow: `If you loved ${crossLanguage.anchor.title}`,
+        title: `Its closest matches in ${joinLabels(shown.map(languageLabel))}`,
+        variant: "poster",
+        movies: taken.movies,
+        hideSeeAll: true,
+      });
+    }
+  }
+
   /* ── 1b · Dynamic "From the Vision of [Director]" mini-shelf ──
      Appears only when one creator dominates the user's preferred pool with
      ≥3 well-rated films — an auteur signature worth its own rail. */
@@ -794,7 +833,8 @@ export function buildShelves(
   const themes: Record<string, RailTheme> = { fresh: { fresh: true }, gems: { gems: true }, hollywood: { language: "en" } };
   topGenres.forEach((genre, i) => { themes[`genre-${i}`] = { genre }; });
   for (const rail of regionalRails) themes[rail.key === "matched" ? "matched" : `matched-${rail.key}`] = { language: rail.key };
-  const annotated = shelves.map((shelf) => ({
+  // The cross-language rail labels its own cards (the language match).
+  const annotated = shelves.map((shelf) => shelf.id === "crosslang" ? shelf : ({
     ...shelf,
     movies: cardReasons(shelf.movies, taste, themes[shelf.id]),
     fullMovies: shelf.fullMovies && cardReasons(shelf.fullMovies, taste, themes[shelf.id]),

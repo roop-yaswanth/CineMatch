@@ -7,6 +7,7 @@ import {
   apiAnalyticsSwipe,
   apiTrendingHero,
   apiGetHistory,
+  apiCrossLanguage,
   apiSimilarMovies,
   readHistoryCache,
   writeHistoryCache,
@@ -23,7 +24,7 @@ import {
   type UserSession,
 } from "@/lib/api";
 import { preferencesFromProfile, recommendationId } from "@/domain/types/movie";
-import { pickAnchors, type TasteAnchor } from "@/lib/taste";
+import { crossLanguageTargets, pickAnchors, type TasteAnchor } from "@/lib/taste";
 import type { Collection } from "@/components/dashboard/CollectionOverlay";
 import type { DetailMovie } from "@/components/modals/MovieDetailModal";
 
@@ -34,6 +35,13 @@ export type StackId = "hollywood" | "matched" | "other" | string;
 export interface AnchorRail {
   anchor: TasteAnchor;
   movies: Recommendation[];
+}
+
+/** "If you loved {anchor}" across the user's other languages: per language,
+ *  the films closest to the anchor. */
+export interface CrossLanguageRail {
+  anchor: TasteAnchor;
+  byLanguage: Record<string, Recommendation[]>;
 }
 
 export interface Stack {
@@ -255,6 +263,7 @@ export function useRecommendations(
   const pendingAnchorRef = useRef<TasteAnchor | null>(null);
   const [liveAnchor, setLiveAnchor] = useState<TasteAnchor | null>(null);
   const [anchorRails, setAnchorRails] = useState<AnchorRail[]>([]);
+  const [crossLanguageRail, setCrossLanguageRail] = useState<CrossLanguageRail | null>(null);
 
   const [initialSeenIds] = useState<Set<number>>(() => {
     const set = new Set<number>((initialCache?.seenIds ?? []).map(Number));
@@ -803,6 +812,28 @@ export function useRecommendations(
     return () => { cancelled = true; };
   }, [anchors, preferences.languages, session.session_id]);
 
+  // One rated title, bridged into the user's other preferred languages.
+  // Prefers a title not already anchoring a "Because you liked" rail.
+  const crossAnchors = useMemo(() => pickAnchors(history, liveAnchor, 6), [history, liveAnchor]);
+  const crossTarget = useMemo(() => {
+    const langs = (preferences.languages ?? []).filter(Boolean);
+    const usable = crossAnchors.filter((a) => crossLanguageTargets(a, langs).length > 0);
+    const anchor = usable.find((a) => !anchors.some((b) => b.tmdbId === a.tmdbId)) ?? usable[0];
+    return anchor ? { anchor, languages: crossLanguageTargets(anchor, langs) } : null;
+  }, [crossAnchors, anchors, preferences.languages]);
+  const classics = !!preferences.include_classics;
+  useEffect(() => {
+    if (!crossTarget) return;
+    let cancelled = false;
+    apiCrossLanguage(crossTarget.anchor.tmdbId, crossTarget.languages, 8, classics).then((byLanguage) => {
+      if (!cancelled) setCrossLanguageRail({ anchor: crossTarget.anchor, byLanguage });
+    });
+    return () => { cancelled = true; };
+  }, [crossTarget, classics]);
+  // A rail fetched for an earlier anchor never shows under a new one.
+  const currentCrossRail =
+    crossTarget && crossLanguageRail?.anchor.tmdbId === crossTarget.anchor.tmdbId ? crossLanguageRail : null;
+
   const loadMoreForCollection = useCallback(
     async (col: Collection): Promise<Recommendation[] | null> => {
       if (!session?.session_id) return null;
@@ -874,6 +905,7 @@ export function useRecommendations(
     seenMovieIds,
     history,
     anchorRails,
+    crossLanguageRail: currentCrossRail,
     handleAction,
     loadMoreForCollection,
     refresh: () => void generate(preferences),

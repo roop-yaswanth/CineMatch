@@ -13,6 +13,8 @@ export default function ServerErrorPage() {
         label: "Retry Login",
         onClick: () => {
           if (typeof window !== "undefined") {
+            // A full reload on purpose: it clears whatever state broke the app.
+            // eslint-disable-next-line @next/next/no-location-assign-relative-destination
             window.location.href = "/login";
           }
         },

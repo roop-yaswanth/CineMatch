@@ -176,6 +176,8 @@ export default function ErrorView({ code, title, description, action, showTimer 
               type="button"
               className="btn btn-secondary"
               onClick={() => {
+                // A full reload on purpose: it clears whatever state broke the app.
+                // eslint-disable-next-line @next/next/no-location-assign-relative-destination
                 if (typeof window !== "undefined") window.location.href = "/login";
               }}
             >

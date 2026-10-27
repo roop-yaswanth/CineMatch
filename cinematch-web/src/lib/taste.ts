@@ -25,6 +25,10 @@ export interface TasteAnchor {
 
 const POSITIVE = new Set(["love", "like"]);
 
+/** BGE-M3 cosine (overview embeddings) above which a pick reads as "like"
+ *  a rated title. The backend sends the nearest one whatever its cosine. */
+const LIKE_MIN_SIM = 0.6;
+
 function rankKeys(counts: Map<string, number>, min = 1): string[] {
   return [...counts.entries()]
     .filter(([k, n]) => k && n >= min)
@@ -106,6 +110,9 @@ export function whyForYou(m: Recommendation, taste: TasteSignals | null): string
   const votes = m.imdb_votes ?? 0;
   const year = typeof m.year === "number" ? m.year : parseInt(String(m.year ?? ""), 10);
 
+  if (m.because_title && m.because_title !== m.title && (m.because_sim ?? 0) >= LIKE_MIN_SIM) {
+    return `Close in story to ${m.because_title}, one of your favourites`;
+  }
   if (favGenre && favLang) return `${languageLabel(lang)} ${favGenre.toLowerCase()} — two things you keep loving`;
   if (favGenre) return `Because ${favGenre.toLowerCase()} is one of your most-loved genres`;
   if (favLang) return `More ${languageLabel(lang)} cinema, which you rate highly`;
@@ -148,9 +155,16 @@ export function cardReasons(movies: Recommendation[], taste: TasteSignals | null
     const year = typeof m.year === "number" ? m.year : parseInt(String(m.year ?? ""), 10);
     const candidates: string[] = [];
 
-    // A title the user rated that this card shares its genre and language
-    // with, and the semantic model puts it close to what they love.
-    if (sem >= 0.4 && taste) {
+    // The rated title this pick is closest to. The backend measures it
+    // (BGE-M3 cosine against each liked/loved title); older payloads fall
+    // back to a rated title sharing genre and language with a decent
+    // semantic score.
+    if (m.because_sim != null) {
+      const t = m.because_title;
+      if (t && t !== m.title && m.because_sim >= LIKE_MIN_SIM && (likeUsed.get(t) ?? 0) < REASON_REPEAT_CAP) {
+        candidates.push(`Like ${t}`);
+      }
+    } else if (sem >= 0.4 && taste) {
       const near =
         taste.rated.find((r) => r.genre && r.genre === m.primary_genre && r.language === lang && r.title !== m.title) ??
         taste.rated.find((r) => r.genre && genres.includes(r.genre) && r.language === lang && r.title !== m.title);
@@ -178,4 +192,12 @@ export function cardReasons(movies: Recommendation[], taste: TasteSignals | null
     }
     return { ...m, cardReason: pick };
   });
+}
+
+/** The user's preferred languages other than the anchor's own (at most 4,
+ *  the backend's cap): where a cross-language rail looks for its matches. */
+export function crossLanguageTargets(anchor: TasteAnchor, preferred: string[]): string[] {
+  const own = (anchor.language ?? "").toLowerCase();
+  if (!own) return [];
+  return [...new Set(preferred.map((l) => l.toLowerCase()))].filter((l) => l && l !== own).slice(0, 4);
 }

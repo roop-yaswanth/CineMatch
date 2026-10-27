@@ -16,7 +16,7 @@
  * Session & Auth management is handled on the client via SessionContext.
  */
 
-const CACHE_VERSION = "26.10.27.1";
+const CACHE_VERSION = "26.10.27.2";
 const SHELL_CACHE = `cinematch-shell-${CACHE_VERSION}`;
 const API_CACHE = `cinematch-api-${CACHE_VERSION}`;
 
@@ -30,6 +30,7 @@ const CACHEABLE_API = [
   "/api/search", // also /api/search/multi
   "/api/imdb/",
   "/api/movies/similar",
+  "/api/movies/crosslang", // public, keyed by TMDB id + language codes
   "/api/anilist/", // anime details: public, keyed by TMDB id only
   "/api/film/", // scores, awards, Wikipedia blurb, award shelves: public, keyed by TMDB id / award
   "/api/tvmaze/", // next-episode times: public, keyed by public show ids

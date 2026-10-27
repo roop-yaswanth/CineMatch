@@ -114,7 +114,7 @@ async function proxy(
   // Personalized endpoints (recommendations, history, preferences) are POSTs
   // and are intentionally excluded from caching.
   if (req.method === "GET" && upstream.status === 200) {
-    const CACHEABLE_GET_PREFIXES = ["search", "imdb/title", "movies/similar", "imdb/search"];
+    const CACHEABLE_GET_PREFIXES = ["search", "imdb/title", "movies/similar", "movies/crosslang", "imdb/search"];
     const isCacheable = CACHEABLE_GET_PREFIXES.some((pfx) => path.startsWith(pfx));
     if (isCacheable) {
       // 5-min edge cache; serve stale for up to 1 hour while async refresh runs.

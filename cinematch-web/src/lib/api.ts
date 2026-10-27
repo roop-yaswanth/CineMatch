@@ -263,6 +263,11 @@ export interface Recommendation {
   kicker?: string;
   /** Client-only one-line reason under a rail poster ("Like Drishyam"). */
   cardReason?: string;
+  /** The rated (liked/loved) title closest to this pick in BGE-M3 space, and
+   *  that cosine. /multi only; absent from older backends and caches. */
+  because_id?: number;
+  because_title?: string;
+  because_sim?: number;
   original_language?: string;
   director?: string;
   imdb_rating?: number;
@@ -1172,6 +1177,38 @@ export function prefetchMovieDetails(tmdbId: number, meta?: SimilarSeedMeta): vo
   // No await: we just want the underlying cache to fill in the background.
   void apiCredits(tmdbId, "movie").catch(() => { });
   void apiSimilarMovies(tmdbId, null, 20, meta).catch(() => { });
+}
+
+const crossLangCache = new Map<string, Record<string, Recommendation[]>>();
+
+/** The films closest to one title within each requested language
+ *  (`/api/movies/crosslang`). Not personalised: callers drop rated titles. */
+export async function apiCrossLanguage(
+  tmdbId: number,
+  languages: string[],
+  perLang = 8,
+  classics = false
+): Promise<Record<string, Recommendation[]>> {
+  const langs = [...new Set(languages.map((l) => l.toLowerCase()))].sort().slice(0, 4);
+  if (!tmdbId || langs.length === 0) return {};
+  const key = `${tmdbId}:${langs.join(",")}:${perLang}:${classics ? 1 : 0}`;
+  const cached = crossLangCache.get(key);
+  if (cached) return cached;
+  const params = new URLSearchParams({
+    tmdb_id: String(tmdbId),
+    languages: langs.join(","),
+    per_lang: String(perLang),
+  });
+  if (classics) params.set("classics", "true");
+  try {
+    const data = await request<{ results?: Record<string, Recommendation[]> }>(`/api/movies/crosslang?${params.toString()}`);
+    const results = data.results ?? {};
+    if (Object.values(results).some((l) => l.length > 0)) crossLangCache.set(key, results);
+    return results;
+  } catch {
+    // Older backend (404) or a sleeping Space: the rail just doesn't appear.
+    return {};
+  }
 }
 
 export interface TmdbGenre { id: number; name: string }
