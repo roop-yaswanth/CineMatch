@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { headers } from "next/headers";
-import { Inter } from "next/font/google";
+import { Inter, Instrument_Serif } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { SessionProvider } from "@/context/SessionContext";
@@ -15,6 +15,18 @@ import "./globals.css";
 const inter = Inter({
   subsets: ["latin"],
   variable: "--font-inter",
+  display: "swap",
+});
+
+// Display face for headings only (rail titles, hero fallback titles, rank
+// numerals): one voice with character against Inter's neutral body text.
+// Self-hosted by next/font, so no new CSP origin. latin-ext covers
+// transliterated film titles ("Bāhubali") in "Because you liked" headers.
+const display = Instrument_Serif({
+  subsets: ["latin", "latin-ext"],
+  weight: "400",
+  style: ["normal", "italic"],
+  variable: "--font-instrument",
   display: "swap",
 });
 
@@ -105,7 +117,7 @@ export default async function RootLayout({
   // carry it, so script-src can stay free of 'unsafe-inline'.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang="en" className={`${inter.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${display.variable}`} suppressHydrationWarning>
       <body className={`${inter.className} ${inter.variable} bg-[var(--color-bg)] text-[var(--color-text-primary)] antialiased min-h-[100dvh] flex flex-col`}>
         {/* Top-inset setup, before any content paints.
             Android, installed app: viewport-fit=cover lets the page draw

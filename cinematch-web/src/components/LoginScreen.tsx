@@ -103,6 +103,20 @@ export default function LoginScreen({ onLogin }: Props) {
         }}
       />
 
+      {/* A dark field behind the wordmark and tagline: over the poster wall
+          they were crossed by faces and title art and hard to read. */}
+      <div
+        aria-hidden
+        style={{
+          position: "absolute",
+          inset: 0,
+          zIndex: 7,
+          pointerEvents: "none",
+          background:
+            "radial-gradient(ellipse 52% 58% at 50% 46%, rgba(5, 5, 7, 0.86) 0%, rgba(5, 5, 7, 0.62) 42%, rgba(5, 5, 7, 0) 80%)",
+        }}
+      />
+
       <div style={{ zIndex: 10, display: "flex", flexDirection: "column", alignItems: "center", width: "100%" }}>
         {/* Brand */}
         <motion.div
@@ -146,9 +160,11 @@ export default function LoginScreen({ onLogin }: Props) {
           </h1>
           <p
             style={{
-              marginTop: "14px",
-              fontSize: "clamp(0.95rem, 2vw, 1.2rem)",
-              color: "var(--color-text-secondary)",
+              marginTop: "12px",
+              fontFamily: "var(--font-display)",
+              fontStyle: "italic",
+              fontSize: "clamp(1.25rem, 2.6vw, 1.75rem)",
+              color: "rgba(255, 255, 255, 0.9)",
               fontWeight: 400,
               letterSpacing: "-0.005em",
             }}

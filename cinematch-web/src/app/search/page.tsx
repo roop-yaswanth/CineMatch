@@ -509,14 +509,18 @@ function RecentSearchesPanel({
 }) {
   if (recents.length === 0) {
     return (
-      <EmptyState
-        tone="search"
-        title="Find a movie, show, or person"
-        description="Search the CineMatch library plus everything on TMDB."
-      />
+      <>
+        <EmptyState
+          tone="search"
+          title="Find a movie, show, or person"
+          description="Search the CineMatch library plus everything on TMDB."
+        />
+        <BrowseByGenre />
+      </>
     );
   }
   return (
+    <>
     <section style={{ padding: "20px 0" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
         <h2 style={{ fontSize: 12, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)", fontWeight: 600, margin: 0 }}>
@@ -544,6 +548,39 @@ function RecentSearchesPanel({
           >
             {r}
           </button>
+        ))}
+      </div>
+    </section>
+    <BrowseByGenre />
+    </>
+  );
+}
+
+/** TMDB's fixed movie genre ids: a way in when there is nothing to type. */
+const BROWSE_GENRES: { id: number; label: string }[] = [
+  { id: 28, label: "Action" },
+  { id: 35, label: "Comedy" },
+  { id: 18, label: "Drama" },
+  { id: 53, label: "Thriller" },
+  { id: 10749, label: "Romance" },
+  { id: 878, label: "Science Fiction" },
+  { id: 80, label: "Crime" },
+  { id: 27, label: "Horror" },
+  { id: 16, label: "Animation" },
+  { id: 10751, label: "Family" },
+  { id: 9648, label: "Mystery" },
+  { id: 12, label: "Adventure" },
+];
+
+function BrowseByGenre() {
+  return (
+    <section className="search-browse" aria-labelledby="search-browse-title">
+      <h2 id="search-browse-title" className="search-browse-title">Browse by genre</h2>
+      <div className="search-browse-grid">
+        {BROWSE_GENRES.map((g) => (
+          <Link key={g.id} href={`/explore?tab=popular&genre=${g.id}`} className="search-browse-tile">
+            {g.label}
+          </Link>
         ))}
       </div>
     </section>

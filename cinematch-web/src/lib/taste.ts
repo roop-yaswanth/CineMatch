@@ -200,14 +200,16 @@ export interface RailTheme {
   gems?: boolean;
 }
 
-/** Same reason on at most this many cards of one rail. */
-const REASON_REPEAT_CAP = 3;
+/** Same reason on at most this many cards of one rail: a line seen on
+ *  every other card stops reading as a reason. */
+const REASON_REPEAT_CAP = 2;
 
 /**
  * One short line per poster on why it is in this rail: every line is a fact
  * (a model signal above the top-quartile cut, a rated title it shares genre
  * and language with, release year, vote mass), never a made-up percentage.
- * Short enough for a phone card (~106px). Cards with nothing true and new
+ * Short enough for a phone card (~106px): every fixed line is under 20
+ * characters so it is never cut off. Cards with nothing true and new
  * to say get no line.
  */
 export function cardReasons(movies: Recommendation[], taste: TasteSignals | null, theme: RailTheme = {}): Recommendation[] {
@@ -242,12 +244,12 @@ export function cardReasons(movies: Recommendation[], taste: TasteSignals | null
     if (!theme.gems && votes > 0 && votes < 5_000 && (m.imdb_rating ?? 0) >= 7.3) candidates.push("Under the radar");
     if (!theme.fresh && year >= CURRENT_YEAR - 1) candidates.push("New this year");
     if (!theme.language && lang && lang !== "en" && taste?.topLanguages.slice(0, 2).includes(lang)) {
-      candidates.push(`More ${languageLabel(lang)} for you`);
+      candidates.push(`More ${languageLabel(lang)}`);
     }
     // Last resort, and only the single most-loved genre: most films are a
     // drama or an action film, so a broader match says nothing.
     const favGenre = taste?.topGenres[0];
-    if (favGenre && favGenre !== theme.genre && genres.includes(favGenre)) candidates.push(`${favGenre}, your top genre`);
+    if (favGenre && favGenre !== theme.genre && genres.includes(favGenre)) candidates.push("Your top genre");
 
     // "Like …" lines are capped per title above; the rest per line.
     const pick = candidates.find((c) => c.startsWith("Like ") || (used.get(c) ?? 0) < REASON_REPEAT_CAP);

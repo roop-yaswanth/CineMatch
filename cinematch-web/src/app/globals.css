@@ -9,6 +9,10 @@
   --font-sans:
     var(--font-inter), -apple-system, "SF Pro Display", "SF Pro Text",
     BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  /* Headings only. Georgia-class fallbacks keep the serif voice if the
+     webfont is still loading or blocked. */
+  --font-display:
+    var(--font-instrument), "Iowan Old Style", "Palatino Linotype", Georgia, serif;
 
   /* ─── Base Canvas ────────────────────────────────────────────
      Near-black with a cool cast instead of flat #000: raised
@@ -52,6 +56,11 @@
   --color-accent-strong: #ffffff;
   --rgb-accent: 255, 255, 255;
   --color-accent-warm: #ffb84d;
+  /* The one brand colour (the amber of the logo). It has three jobs and no
+     others: kickers and eyebrows, keyboard focus rings, and rank numerals.
+     White stays the primary action colour. */
+  --color-brand: #ffb84d;
+  --rgb-brand: 255, 184, 77;
   --gradient-brand: linear-gradient(135deg, #ffffff 0%, #e5e5ea 50%, #ffffff 100%);
 
   /* ─── Interactive / System Tints ─── */
@@ -764,10 +773,10 @@ a {
 }
 
 *:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.5);
+  outline: 2px solid var(--color-brand);
   outline-offset: 3px;
   border-radius: var(--radius-sm);
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.2);
+  box-shadow: 0 0 0 3px rgba(var(--rgb-brand), 0.2);
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -1038,7 +1047,9 @@ textarea,
    effectively invisible. A crisp 2px ring follows each control's radius. */
 button:focus-visible,
 a:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.9);
+  /* Brand amber: 10.6:1 on the page colour, and never mistaken for a
+     white-filled primary button or a selected chip. */
+  outline: 2px solid var(--color-brand);
   outline-offset: 2px;
   box-shadow: none;
 }
@@ -1353,6 +1364,20 @@ input[type="number"]::-webkit-inner-spin-button {
     --poster-w: min(13vw, 185px);
     --s-card-gap: 20px;
     --s-section-gap: 44px;
+  }
+}
+
+/* Type steps up a size on desktop: 13px body and 11px captions read as
+   small print on a large screen. Token-driven text follows automatically;
+   the poster caption (fixed px for phones) is raised alongside. */
+@media (min-width: 1024px) {
+  :root {
+    --fs-xs: 12px;
+    --fs-sm: 13px;
+    --fs-base: 14px;
+    --fs-md: 15px;
+    --fs-lg: 17px;
+    --fs-xl: 20px;
   }
 }
 
@@ -2058,19 +2083,30 @@ a[role="button"]:active,
 
 .shelf-eyebrow {
   display: block;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.13em;
-  color: var(--color-accent);
-  opacity: 0.85;
-  margin-bottom: 4px;
+  letter-spacing: 0.14em;
+  color: var(--color-brand);
+  margin-bottom: 6px;
 }
 
+/* Rail titles carry the display face: large, light and unmistakable, so a
+   rail's name is the first thing read and the page has a voice of its own. */
 .shelf-title {
-  font-size: clamp(1.12rem, 2.3vw, 1.38rem);
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 2.5vw, 2rem);
+  font-weight: 400;
+  letter-spacing: -0.012em;
+  line-height: 1.1;
   color: var(--color-text-primary);
   text-transform: none;
+}
+
+/* "Because you liked" + title: the lead-in is the quiet half of one line. */
+.shelf-title-lead {
+  font-style: italic;
+  color: var(--color-text-secondary);
 }
 
 .shelf-subtitle {
@@ -2572,13 +2608,15 @@ a[role="button"]:active,
   bottom: 4px;
   z-index: 4;
   /* Scales with the poster: 36px on ~110px phone posters, up to 62px. */
-  font-size: clamp(36px, 4.5vw, 62px);
-  font-weight: 800;
+  font-family: var(--font-display);
+  font-size: clamp(46px, 5.6vw, 84px);
+  font-weight: 400;
+  font-style: italic;
   line-height: 0.82;
-  letter-spacing: -0.06em;
+  letter-spacing: -0.04em;
   pointer-events: none;
   user-select: none;
-  background: linear-gradient(180deg, #ffffff 20%, rgba(165, 180, 250, 0.4) 95%);
+  background: linear-gradient(180deg, #ffffff 25%, rgba(var(--rgb-brand), 0.85) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -2595,6 +2633,41 @@ a[role="button"]:active,
 @media (min-width: 768px) {
   .shelf-card-wrap--landscape {
     width: clamp(260px, 26vw, 420px);
+  }
+}
+
+/* Rail cadence. "wide" rails reuse the 16:9 card a size below the Top 10's
+   so that row stays the largest on the page; "feature" rails are portrait
+   posters a size up. Both only resize cards: content is unchanged. */
+.shelf-section--wide .shelf-card-wrap--landscape {
+  width: min(64vw, 250px);
+}
+
+@media (min-width: 768px) {
+  .shelf-section--wide .shelf-card-wrap--landscape {
+    width: clamp(220px, 20vw, 330px);
+  }
+}
+
+.shelf-section--feature {
+  --poster-w: min(34vw, 160px);
+}
+
+@media (min-width: 768px) {
+  .shelf-section--feature {
+    --poster-w: min(22vw, 200px);
+  }
+}
+
+@media (min-width: 1024px) {
+  .shelf-section--feature {
+    --poster-w: min(16.5vw, 236px);
+  }
+}
+
+@media (min-width: 1440px) {
+  .shelf-section--feature {
+    --poster-w: min(13vw, 228px);
   }
 }
 
@@ -2973,7 +3046,7 @@ a[role="button"]:active,
 
 .hero-why {
   margin: 10px 0 0;
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   font-weight: 600;
   line-height: 1.4;
   color: rgba(255, 255, 255, 0.95);
@@ -3031,7 +3104,9 @@ a[role="button"]:active,
   inset: 0;
   background:
     linear-gradient(180deg, rgba(5, 5, 7, 0.45) 0%, rgba(5, 5, 7, 0) 20%, rgba(5, 5, 7, 0) 52%, rgba(5, 5, 7, 0.4) 100%),
-    linear-gradient(90deg, rgba(5, 5, 7, 0.5) 0%, rgba(5, 5, 7, 0.12) 42%, rgba(5, 5, 7, 0) 62%);
+    /* A dark field under the copy whatever the still: bright artwork
+       (daylight scenes, white posters) used to leave the text unreadable. */
+    radial-gradient(120% 90% at 0% 78%, rgba(5, 5, 7, 0.86) 0%, rgba(5, 5, 7, 0.68) 28%, rgba(5, 5, 7, 0.3) 50%, rgba(5, 5, 7, 0) 68%);
 }
 
 .hero-trailer.is-playing {
@@ -3187,6 +3262,27 @@ a[role="button"]:active,
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     pointer-events: none;
+  }
+
+  /* Once the page scrolls, rail titles pass under the islands and used to
+     show through between them. A soft fade to the page colour behind the
+     islands keeps them readable without bringing back a solid bar. */
+  .dash-topbar--floating::before,
+  .page-header--floating::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 112px;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(5, 5, 7, 0.94) 0%, rgba(5, 5, 7, 0.78) 42%, rgba(5, 5, 7, 0) 100%);
+    opacity: 0;
+    transition: opacity 260ms ease;
+  }
+
+  .dash-topbar--floating.is-scrolled::before,
+  .page-header--floating.is-scrolled::before {
+    opacity: 1;
   }
 
   .dash-topbar--floating .dash-topbar-inner {
@@ -3944,8 +4040,8 @@ a[role="button"]:active,
   -webkit-backdrop-filter: blur(14px) saturate(1.5);
   backdrop-filter: blur(14px) saturate(1.5);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.35);
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.9);
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.86);
 }
 
 .hero-consent-text {
@@ -3971,8 +4067,49 @@ a[role="button"]:active,
   display: none;
 }
 
+/* Desktop: bottom-right corner of the hero, level with the dots. */
+.hero-consent--corner {
+  position: absolute;
+  right: var(--rail-x);
+  bottom: clamp(12px, 2.4vh, 20px);
+  z-index: 10;
+  margin-top: 0;
+  cursor: default;
+}
+
+/* The hero's facts: one quiet line (score, then year · language · runtime)
+   instead of a row of pills competing with the title. */
+.hero-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 12px;
+}
+
+.hero-facts-line {
+  font-size: var(--fs-md);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: rgba(255, 255, 255, 0.82);
+  white-space: pre;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8);
+}
+
+.hero-overview {
+  margin: 12px 0 0;
+  max-width: 560px;
+  font-size: var(--fs-lg);
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.92);
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);
+}
+
 @media (max-width: 899px) {
-  .hero-consent--inline {
+  .hero-consent--corner {
     display: none;
   }
 
@@ -3988,8 +4125,10 @@ a[role="button"]:active,
     justify-content: space-between;
     margin-top: 0;
     width: 100%;
-    padding: 10px 10px 10px 14px;
-    border-radius: 18px;
+    padding: 6px 6px 6px 12px;
+    border-radius: 16px;
+    font-size: 12.5px;
+    box-shadow: none;
   }
 
   .hero-consent--below .hero-consent-text {
@@ -3999,8 +4138,8 @@ a[role="button"]:active,
 }
 
 .hero-consent-btn {
-  min-height: 30px;
-  padding: 0 12px;
+  min-height: 28px;
+  padding: 0 11px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(10, 11, 16, 0.55);
@@ -4204,7 +4343,9 @@ a[role="button"]:active,
   .hero-section,
   .dash-hero-skel {
     --hero-media-h: calc(100vw * 9 / 16);
-    height: calc(var(--hero-media-h) + 232px);
+    /* Room for kicker, title, facts and a two-line reason: the copy has no
+       overview on phones, and a taller box left a blank band above the rails. */
+    height: calc(var(--hero-media-h) + 198px);
     min-height: 0;
     /* Start the media below the status bar / Dynamic Island. In the
        installed app the page draws under it, and the footage's top edge
@@ -6018,20 +6159,21 @@ a.tv-similar {
 }
 
 .ob-grid-eyebrow {
-  margin: 0 0 8px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
+  margin: 0 0 10px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--color-accent);
+  color: var(--color-brand);
 }
 
 .ob-grid-title {
   margin: 0;
-  font-size: clamp(1.5rem, 4.5vw, 2.1rem);
-  font-weight: 800;
-  letter-spacing: -0.035em;
-  line-height: 1.12;
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 5.2vw, 3rem);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  line-height: 1.05;
   color: var(--color-text-primary);
 }
 
@@ -6293,4 +6435,65 @@ a.tv-similar {
 
 .ob-switch-link:hover {
   color: var(--color-text-primary);
+}
+
+/* ── Search: browse by genre (empty-input state) ─────────────────────── */
+.search-browse {
+  padding: 8px 0 24px;
+}
+
+.search-browse-title {
+  margin: 0 0 14px;
+  font-family: var(--font-display);
+  font-size: var(--fs-2xl);
+  font-weight: 400;
+  letter-spacing: -0.012em;
+  color: var(--color-text-primary);
+}
+
+.search-browse-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 10px;
+}
+
+.search-browse-tile {
+  display: flex;
+  align-items: flex-end;
+  min-height: 72px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--hairline);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.02) 100%);
+  color: var(--color-text-primary);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color var(--dur-fast) ease, background var(--dur-fast) ease, transform var(--dur-spring) var(--ease-spring);
+}
+
+.search-browse-tile:hover {
+  border-color: var(--hairline-accent);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.04) 100%);
+  transform: translateY(-2px);
+}
+
+.search-browse-tile:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+/* Desktop caption sizes (after the base .pc rules so they win). */
+@media (min-width: 1024px) {
+  .pc-title {
+    font-size: 14.5px;
+  }
+
+  .pc-meta {
+    font-size: 12.5px;
+  }
+
+  .pc-reason {
+    font-size: 12px;
+  }
 }

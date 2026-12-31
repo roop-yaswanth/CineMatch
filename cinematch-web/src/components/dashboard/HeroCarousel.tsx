@@ -365,7 +365,6 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onPalette 
       key={recommendationId(movie)}
       movie={movie}
       priority={safeIndex === 0}
-      askTrailerConsent={askConsent}
       trailerPlaying={trailerPlaying}
       onPalette={onPalette}
       onOpenDetail={onOpenDetail}
@@ -535,6 +534,11 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onPalette 
         </>
       )}
 
+      {/* Desktop: a quiet chip in the hero's corner, level with the dots,
+          so the title block holds only the film (phones show it below the
+          hero instead, see the row after the section). */}
+      {askConsent && <TrailerConsentPrompt className="hero-consent--corner" />}
+
       {/* Pagination dots */}
       {items.length > 1 && (
         <div className="hero-dots" role="group" aria-label="Featured titles">
@@ -604,7 +608,6 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onPalette 
 function HeroSlide({
   movie,
   priority,
-  askTrailerConsent,
   trailerPlaying,
   onPalette,
   onOpenDetail,
@@ -615,7 +618,6 @@ function HeroSlide({
   /** First slide is the LCP element: fetch it at high priority. */
   priority: boolean;
   /** Not yet asked whether trailers may autoplay: show the one-time prompt. */
-  askTrailerConsent: boolean;
   trailerPlaying: boolean;
   onPalette?: (palette: HeroPalette | null) => void;
   onOpenDetail: (m: Recommendation) => void;
@@ -731,8 +733,8 @@ function HeroSlide({
                 width={320}
                 height={68}
                 style={{
-                  maxHeight: "clamp(50px, 8.5vw, 68px)",
-                  maxWidth: "min(320px, 78vw)",
+                  maxHeight: "clamp(50px, 8.5vw, 116px)",
+                  maxWidth: "min(420px, 78vw)",
                   width: "auto",
                   height: "auto",
                   objectFit: "contain",
@@ -744,7 +746,8 @@ function HeroSlide({
                 style={{
                   display: "block",
                   margin: 0,
-                  fontSize: "clamp(24px, 5vw, 40px)",
+                  fontFamily: "var(--font-display)",
+                  fontSize: "clamp(26px, 5vw, 56px)",
                   fontWeight: 800,
                   letterSpacing: "-0.03em",
                   lineHeight: 1.1,
@@ -759,16 +762,12 @@ function HeroSlide({
           </button>
 
           {(chips.length > 0 || score || award) && (
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 10 }}>
+            <div className="hero-facts">
               {award && <AwardPill award={award.award} year={award.year} placement="inline" size="md" />}
-              {chips.map((c) => (
-                <span key={c} className="hero-chip" aria-hidden>
-                  {c}
-                </span>
-              ))}
-              {score && (
-                <span className="hero-chip hero-chip--score">
-                  <Score source="imdb" value={score} size="md" />
+              {score && <Score source="imdb" value={score} size="md" />}
+              {chips.length > 0 && (
+                <span className="hero-facts-line" aria-hidden>
+                  {chips.join("  ·  ")}
                 </span>
               )}
             </div>
@@ -779,25 +778,11 @@ function HeroSlide({
           {movie.overview && (
             <p
               className="desktop-only hero-overview"
-              style={{
-                margin: "12px 0 0",
-                fontSize: 14,
-                lineHeight: 1.55,
-                color: "rgba(255,255,255,0.85)",
-                maxWidth: 540,
-                WebkitLineClamp: 3,
-                WebkitBoxOrient: "vertical",
-                overflow: "hidden",
-                textShadow: "0 1px 8px rgba(0,0,0,0.7)",
-              }}
             >
               {movie.overview}
             </p>
           )}
 
-          {/* Desktop: under the copy (phones/tablets show it below the
-              hero instead — see HeroCarousel). */}
-          {askTrailerConsent && <TrailerConsentPrompt className="hero-consent--inline" />}
         </motion.div>
       </div>
     </motion.div>
@@ -808,12 +793,18 @@ function HeroSlide({
  *  after an explicit Allow). */
 function TrailerConsentPrompt({ className }: { className: string }) {
   return (
-    <div className={`hero-consent ${className}`} role="group" aria-label="Trailer autoplay">
+    <div
+      className={`hero-consent ${className}`}
+      role="group"
+      aria-label="Trailer autoplay"
+      // The hero opens the film on any click that is not on a control.
+      onClick={(e) => e.stopPropagation()}
+    >
       <span className="hero-consent-text">
-        <svg className="hero-consent-icon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+        <svg className="hero-consent-icon" width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
           <polygon points="7 4 20 12 7 20 7 4" />
         </svg>
-        Play trailer previews here? They stream from YouTube.
+        Autoplay trailer previews? They stream from YouTube.
       </span>
       <span className="hero-consent-actions">
         <button type="button" className="hero-consent-btn is-primary" onClick={() => setTrailerConsent("granted")}>

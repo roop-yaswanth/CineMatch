@@ -202,7 +202,13 @@ function ExplorePageInner() {
   // Filter state consolidated into one reducer (SRP: one state unit, one reducer to change)
   const [filters, dispatchFilter] = useReducer(
     filterReducer,
-    tabParam === "top_rated" ? { ...DEFAULT_FILTERS, sortBy: "vote_average.desc" as DiscoverSort } : DEFAULT_FILTERS
+    (() => {
+      // ?genre=<TMDB genre id> opens Explore already filtered (Search's
+      // "Browse by genre" chips). Digits only: it goes into a query string.
+      const genreParam = searchParams?.get("genre") || "";
+      const base = /^\d{1,6}$/.test(genreParam) ? { ...DEFAULT_FILTERS, genre: genreParam } : DEFAULT_FILTERS;
+      return tabParam === "top_rated" ? { ...base, sortBy: "vote_average.desc" as DiscoverSort } : base;
+    })()
   );
   const { language: selectedLanguage, genre: selectedGenre, sortBy: sortByFilter, years: selectedYears } = filters;
   const [genresList, setGenresList] = useState<TmdbGenre[]>([]);

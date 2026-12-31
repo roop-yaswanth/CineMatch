@@ -39,6 +39,11 @@ interface ShelfRowProps {
 
 /* ─── Section header ──────────────────────────────────────────────── */
 
+/** The rail's full spoken name: "Because you liked Twin Peaks". */
+function railName(shelf: Shelf): string {
+  return shelf.lead ? `${shelf.lead} ${shelf.title}` : shelf.title;
+}
+
 function SectionHeader({ shelf, onSeeAll }: { shelf: Shelf; onSeeAll: () => void }) {
   const canSeeAll = !shelf.hideSeeAll;
 
@@ -61,7 +66,10 @@ function SectionHeader({ shelf, onSeeAll }: { shelf: Shelf; onSeeAll: () => void
           tabIndex={canSeeAll ? 0 : undefined}
           onKeyDown={canSeeAll ? (e) => { if (e.key === "Enter" || e.key === " ") onSeeAll(); } : undefined}
         >
-          <span>{shelf.title}</span>
+          <span>
+            {shelf.lead && <span className="shelf-title-lead">{shelf.lead} </span>}
+            {shelf.title}
+          </span>
           {canSeeAll && (
             <span
               className="shelf-title-chevron"
@@ -79,7 +87,7 @@ function SectionHeader({ shelf, onSeeAll }: { shelf: Shelf; onSeeAll: () => void
           type="button"
           className="glass-pill shelf-see-all"
           onClick={onSeeAll}
-          aria-label={`See all ${shelf.title}`}
+          aria-label={`See all ${railName(shelf)}`}
         >
           <span>See all</span>
           <svg
@@ -587,7 +595,7 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
   return (
     <motion.section
       ref={sectionRef}
-      className="shelf-section"
+      className={`shelf-section${shelf.variant === "wide" ? " shelf-section--wide" : shelf.variant === "feature" ? " shelf-section--feature" : ""}`}
       id={`shelf-${shelf.id}`}
       initial={{ opacity: 0, y: 16 }}
       whileInView={{ opacity: 1, y: 0 }}
@@ -597,7 +605,7 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
       <SectionHeader shelf={shelf} onSeeAll={openShelf} />
 
       <div className="shelf-rail">
-        <div ref={trackRef} className="shelf-track hide-scrollbar" role="list" aria-label={shelf.title} onLoadCapture={decodeRailImage}>
+        <div ref={trackRef} className="shelf-track hide-scrollbar" role="list" aria-label={railName(shelf)} onLoadCapture={decodeRailImage}>
           {shelf.variant === "spotlight"
             ? shelf.movies.map((m, i) => (
               <div role="listitem" key={recommendationId(m)} className="shelf-cell spotlight-cell">
@@ -615,7 +623,7 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
                 <PosterCard
                   movie={m}
                   rank={shelf.variant === "ranked" ? i + 1 : undefined}
-                  landscape={shelf.variant === "ranked"}
+                  landscape={shelf.variant === "ranked" || shelf.variant === "wide"}
                   priority={priority && i < 4}
                   prefetch={preloadRail}
                   onOpen={openMovie}
@@ -644,7 +652,7 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
           <button
             type="button"
             className="carousel-btn carousel-btn-left"
-            aria-label={`Scroll ${shelf.title} back`}
+            aria-label={`Scroll ${railName(shelf)} back`}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
@@ -659,7 +667,7 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
           <button
             type="button"
             className="carousel-btn carousel-btn-right"
-            aria-label={`Scroll ${shelf.title} forward`}
+            aria-label={`Scroll ${railName(shelf)} forward`}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();

@@ -212,7 +212,7 @@ export default function RecommendationsView({
   const openShelfCollection = useCallback((shelf: Shelf) => {
     setActiveCollection({
       id: shelf.id,
-      title: shelf.title,
+      title: shelf.lead ? `${shelf.lead} ${shelf.title}` : shelf.title,
       subtitle: shelf.subtitle,
       movies: shelf.fullMovies ?? shelf.movies,
     });

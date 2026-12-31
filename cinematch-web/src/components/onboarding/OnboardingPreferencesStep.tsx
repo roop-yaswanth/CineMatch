@@ -118,13 +118,13 @@ export default function OnboardingPreferencesStep({
             style={{ width: "100%", overflowY: "auto", maxHeight: "100%", paddingBottom: 8 }}
             className="hide-scrollbar"
           >
-            <p style={{ fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--color-accent)", fontWeight: 700, margin: "0 0 8px" }}>
+            <p style={{ fontSize: "var(--fs-xs)", letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--color-brand)", fontWeight: 600, margin: "0 0 10px" }}>
               Step {step + 1} of {WIZARD_STEPS.length}
             </p>
-            <h2 style={{ fontSize: "clamp(1.5rem, 4.5vw, 2.1rem)", fontWeight: 800, letterSpacing: "-0.035em", lineHeight: 1.12, margin: 0, color: "var(--color-text-primary)" }}>
+            <h2 style={{ fontFamily: "var(--font-display)", fontSize: "clamp(2rem, 5.2vw, 3rem)", fontWeight: 400, letterSpacing: "-0.015em", lineHeight: 1.05, margin: 0, color: "var(--color-text-primary)" }}>
               {WIZARD_STEPS[step].title}
             </h2>
-            <p style={{ marginTop: 8, fontSize: 13.5, color: "var(--color-text-muted)", lineHeight: 1.55 }}>
+            <p style={{ marginTop: 10, fontSize: "var(--fs-md)", color: "var(--color-text-secondary)", lineHeight: 1.55 }}>
               {WIZARD_STEPS[step].sub}
             </p>
 
@@ -283,15 +283,15 @@ export default function OnboardingPreferencesStep({
           disabled={loading}
           style={{
             flex: 1, padding: "14px 0", borderRadius: "var(--radius-pill)",
-            background: isLast
-              ? "linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(245,245,245,0.95) 100%)"
-              : "rgba(255,255,255,0.10)",
+            // The way forward is the primary action on every step, not
+            // only the last: a grey button read as disabled.
+            background: "linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(245,245,245,0.95) 100%)",
             border: "none",
-            color: isLast ? "#0a0a12" : "var(--color-text-primary)",
+            color: "#0a0a12",
             fontSize: 14.5, fontWeight: 700, letterSpacing: "-0.01em",
             cursor: loading ? "not-allowed" : "pointer",
             opacity: loading ? 0.55 : 1,
-            boxShadow: isLast ? "0 8px 28px rgba(0, 0, 0, 0.35)" : "none",
+            boxShadow: "0 8px 28px rgba(0, 0, 0, 0.35)",
           }}
         >
           {loading

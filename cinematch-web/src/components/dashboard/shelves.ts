@@ -17,12 +17,23 @@ export interface StackLike {
   byLanguage?: Record<string, Recommendation[]>;
 }
 
-type ShelfVariant = "spotlight" | "ranked" | "poster";
+/** How a rail draws its cards. The page alternates them so it has a rhythm
+ *  instead of fifteen identical rows:
+ *   - "ranked"  wide 16:9 cards with a rank numeral (the Top 10 only)
+ *   - "wide"    16:9 backdrop cards, a size below the Top 10's
+ *   - "feature" portrait posters a size up (the user's first language rail)
+ *   - "poster"  the standard portrait rail
+ *  Presentation only: which films a rail holds never depends on it. */
+type ShelfVariant = "spotlight" | "ranked" | "wide" | "feature" | "poster";
 
 export interface Shelf {
   id: string;
-  /** Small-caps kicker shown above the title. */
+  /** Small-caps kicker shown above the title. Only where it adds a fact
+   *  the title does not state. */
   eyebrow?: string;
+  /** Quiet lead-in read as one line with the title: "Because you liked"
+   *  + "Twin Peaks". Keeps the film name from reading as the rail's subject. */
+  lead?: string;
   title: string;
   subtitle?: string;
   variant: ShelfVariant;
@@ -573,7 +584,6 @@ export function buildShelves(
   if (top10) {
     shelves.push({
       id: "acclaimed",
-      eyebrow: "Critically acclaimed",
       title: "Your Top 10 Matches",
       variant: "ranked",
       movies: top10.movies,
@@ -593,7 +603,7 @@ export function buildShelves(
     if (!taken) return;
     shelves.push({
       id: `because-${i}`,
-      eyebrow: "Because you liked",
+      lead: "Because you liked",
       title: rail.anchor.title,
       variant: "poster",
       movies: taken.movies,
@@ -621,8 +631,9 @@ export function buildShelves(
       const shown = [...new Set(taken.movies.map((m) => (m.original_language ?? "").toLowerCase()))].filter(Boolean);
       shelves.push({
         id: "crosslang",
-        eyebrow: `If you loved ${crossLanguage.anchor.title}`,
-        title: `Its closest matches in ${joinLabels(shown.map(languageLabel))}`,
+        eyebrow: `Closest matches in ${joinLabels(shown.map(languageLabel))}`,
+        lead: "If you loved",
+        title: crossLanguage.anchor.title,
         variant: "poster",
         movies: taken.movies,
         hideSeeAll: true,
@@ -657,9 +668,8 @@ export function buildShelves(
       if (taken) {
         shelves.push({
           id: "director",
-          eyebrow: "Signature storytelling",
           title: `From the Vision of ${name.replace(/\b\w+/g, (w) => w[0].toUpperCase() + w.slice(1))}`,
-          variant: "poster",
+          variant: "wide",
           movies: taken.movies,
           fullMovies: taken.movies,
         });
@@ -684,14 +694,17 @@ export function buildShelves(
       pool: dedupe(matched!.movies),
     });
   }
+  let featured = false;
   for (const rail of regionalRails) {
     const taken = takeFrom(rail.pool, IDENTITY_VISIBLE, { reserve: OVERLAY_RESERVE });
     if (!taken) continue;
+    // The first language rail is the user's home ground: one size up.
+    const variant: ShelfVariant = featured ? "poster" : "feature";
+    featured = true;
     shelves.push({
       id: rail.key === "matched" ? "matched" : `matched-${rail.key}`,
-      eyebrow: "From your preferences",
       title: rail.label,
-      variant: "poster",
+      variant,
       movies: taken.movies,
       fullMovies: taken.fullMovies ?? taken.movies,
     });
@@ -703,9 +716,9 @@ export function buildShelves(
     if (taken) {
       shelves.push({
         id: "hollywood",
-        eyebrow: "From your profile",
         title: "Hollywood, Your Way",
-        variant: "poster",
+        // English-only profiles have no regional rail to feature.
+        variant: featured ? "poster" : "feature",
         movies: taken.movies,
         fullMovies: taken.fullMovies ?? taken.movies,
       });
@@ -747,7 +760,7 @@ export function buildShelves(
       id: "fresh",
       eyebrow: "Just landed",
       title: "Fresh & Buzzing",
-      variant: "poster",
+      variant: "wide",
       movies: freshTaken.movies,
       fullMovies: freshTaken.fullMovies ?? freshTaken.movies,
     });
@@ -840,7 +853,6 @@ export function buildShelves(
   if (gemsTaken) {
     shelves.push({
       id: "gems",
-      eyebrow: "Off the beaten path",
       title: "Hidden Gems",
       variant: "poster",
       movies: gemsTaken.movies,
@@ -876,7 +888,7 @@ export function buildShelves(
       id: "world",
       eyebrow: "Across cultures",
       title: "World Cinema Gems",
-      variant: "poster",
+      variant: "wide",
       movies: worldTaken.movies,
       fullMovies: worldTaken.fullMovies ?? worldTaken.movies,
     });
@@ -1002,7 +1014,6 @@ export function buildAwardShelf(
   if (movies.length < 6) return null;
   return {
     id: "award-winners",
-    eyebrow: "Acclaimed",
     title: "Award winners",
     subtitle: "Best Picture, Palme d'Or, Golden Lion and National Film Award winners",
     variant: "poster",
