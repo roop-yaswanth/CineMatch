@@ -152,3 +152,29 @@ test("genre rails follow the user's rated genres before pool frequency", () => {
   assert.ok(!railTitles.includes("Powerful Dramas"), `no drama rail: ${railTitles.join(" | ")}`);
   assert.equal(railTitles.filter(Boolean).length, 3, "still three genre rails");
 });
+
+test("browse rails climb towards what the user rates up, and only then", () => {
+  const mk = (from: number, n: number, over: Partial<Recommendation>) =>
+    Array.from({ length: n }, (_, i) => movie(from + i, { year: 2005, ...over }));
+  const english = [
+    ...mk(1, 200, { genres: ["Drama"], primary_genre: "Drama" }),
+    ...mk(1000, 120, { genres: ["Comedy"], primary_genre: "Comedy" }),
+    ...mk(2000, 90, { genres: ["Thriller"], primary_genre: "Thriller" }),
+    ...mk(3000, 60, { genres: ["Thriller"], primary_genre: "Thriller", year: YEAR }),
+  ];
+  const idsFor = (taste: TasteSignals | null) =>
+    buildShelves(stacksOf(english), prefs, null, undefined, [], taste).shelves.map((sh) => sh.id);
+  const base: TasteSignals = { topGenres: [], topLanguages: [], avoidGenres: [], rated: [] };
+  const affinity = { positives: 8, genres: {}, languages: {}, recent: 0, classic: 0 };
+
+  const cold = idsFor(null);
+  assert.ok(cold.indexOf("hollywood") < cold.indexOf("fresh"), `default order: ${cold.join(",")}`);
+  assert.deepEqual(idsFor(base), cold, "no affinity, no change");
+  assert.deepEqual(idsFor({ ...base, affinity: { ...affinity, positives: 3, recent: 1 } }), cold, "too few ratings, no change");
+
+  // Someone who rates up new releases gets Fresh above the language rail.
+  const fresh = idsFor({ ...base, affinity: { ...affinity, recent: 0.8 } });
+  assert.ok(fresh.indexOf("fresh") < fresh.indexOf("hollywood"), `fresh climbs: ${fresh.join(",")}`);
+  assert.deepEqual([...fresh].sort(), [...cold].sort(), "same rails, only reordered");
+  assert.equal(fresh[0], cold[0], "the Top 10 stays first");
+});

@@ -894,7 +894,51 @@ export function buildShelves(
     fullMovies: shelf.fullMovies && cardReasons(shelf.fullMovies, taste, themes[shelf.id]),
   }));
 
-  return { heroMovies, shelves: annotated };
+  const railGenres = Object.fromEntries(topGenres.map((genre, i) => [`genre-${i}`, genre] as const));
+  return { heroMovies, shelves: orderRailsForUser(annotated, taste, railGenres) };
+}
+
+/** Fewest loved/liked titles before rails move: below this the shares are
+ *  one or two films wide. */
+const RAIL_ORDER_MIN_POSITIVES = 5;
+/** Most slots one rail can climb. Small on purpose: the order is a nudge
+ *  towards what the user rates up, not a reshuffle of the page. */
+const RAIL_ORDER_MAX_CLIMB = 3;
+/** Share of the user's rated-up weight that earns the full climb. */
+const RAIL_ORDER_FULL_SHARE = 0.5;
+
+/**
+ * Order the browse rails (languages, Hollywood, fresh, genres, classics) by
+ * how much of what the user rates up they cover. Only the order changes:
+ * which films each rail holds was settled above, so rails stay disjoint.
+ * The rails pinned to the top (Top 10, "Because you liked", cross-language,
+ * director) and the rails with no signal in the rating history (hidden
+ * gems, world cinema) keep their place unless a climbing rail passes them.
+ * Deterministic, and a no-op until the user has rated a handful of titles.
+ */
+function orderRailsForUser(shelves: Shelf[], taste: TasteSignals | null, railGenres: Record<string, string>): Shelf[] {
+  const a = taste?.affinity;
+  if (!a || a.positives < RAIL_ORDER_MIN_POSITIVES) return shelves;
+  const share = (id: string): number => {
+    if (id === "hollywood") return a.languages.en ?? 0;
+    if (id.startsWith("matched-")) return a.languages[id.slice("matched-".length)] ?? 0;
+    if (id in railGenres) return a.genres[railGenres[id]] ?? 0;
+    if (id === "fresh") return a.recent;
+    if (id === "classics") return a.classic;
+    return 0;
+  };
+  const pinned = (id: string) =>
+    id === "acclaimed" || id === "crosslang" || id === "director" || id.startsWith("because-");
+  const firstBrowse = shelves.findIndex((sh) => !pinned(sh.id));
+  if (firstBrowse < 0) return shelves;
+  const head = shelves.slice(0, firstBrowse);
+  const ranked = shelves.slice(firstBrowse).map((shelf, i) => {
+    const climb = pinned(shelf.id) ? 0 : Math.round(RAIL_ORDER_MAX_CLIMB * Math.min(1, share(shelf.id) / RAIL_ORDER_FULL_SHARE));
+    // A climbing rail lands just above the rail whose slot it reaches.
+    return { shelf, i, rank: i - climb - (climb ? 0.5 : 0) };
+  });
+  ranked.sort((x, y) => x.rank - y.rank || x.i - y.i);
+  return [...head, ...ranked.map((r) => r.shelf)];
 }
 
 /* ── Award winners rail ───────────────────────────────────────────────────

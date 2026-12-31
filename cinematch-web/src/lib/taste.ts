@@ -18,6 +18,22 @@ export interface TasteSignals {
   avoidGenres: string[];
   /** Loved then liked titles, newest first: what a card can be "like". */
   rated: { title: string; genre?: string; language?: string }[];
+  /** How the user's rated-up titles are spread, for ordering rails. Absent
+   *  on signals built by hand (tests, old callers): rails keep their order. */
+  affinity?: TasteAffinity;
+}
+
+/** Shares (0-1) of the user's positive rating weight. A genre or language
+ *  the user rates down as often as up has no share. */
+export interface TasteAffinity {
+  /** Loved/liked titles behind these shares: the evidence they rest on. */
+  positives: number;
+  genres: Record<string, number>;
+  languages: Record<string, number>;
+  /** Share released in the last three years. */
+  recent: number;
+  /** Share released before 2000. */
+  classic: number;
 }
 
 export interface TasteAnchor {
@@ -73,7 +89,35 @@ export function deriveTaste(history: HistoryItem[]): TasteSignals {
       .filter((h) => h.rating === r && h.title)
       .map((h) => ({ title: h.title, genre: h.primary_genre, language: h.original_language }))
   );
-  return { topGenres: rankKeys(genres, 2), topLanguages: rankKeys(langs, 2), avoidGenres, rated };
+  return { topGenres: rankKeys(genres, 2), topLanguages: rankKeys(langs, 2), avoidGenres, rated, affinity: deriveAffinity(history, genres, langs) };
+}
+
+function shares(net: Map<string, number>): Record<string, number> {
+  const positive = [...net.entries()].filter(([k, w]) => k && w > 0);
+  const total = positive.reduce((sum, [, w]) => sum + w, 0);
+  return Object.fromEntries(positive.map(([k, w]) => [k, w / total]));
+}
+
+function deriveAffinity(history: HistoryItem[], genres: Map<string, number>, langs: Map<string, number>): TasteAffinity {
+  const thisYear = new Date().getFullYear();
+  let positives = 0, dated = 0, recent = 0, classic = 0;
+  for (const h of history) {
+    const w = RATING_WEIGHT[h.rating];
+    if (!w || w < 0) continue;
+    positives++;
+    const year = Number(h.year);
+    if (!Number.isFinite(year) || year <= 0) continue;
+    dated += w;
+    if (year >= thisYear - 2) recent += w;
+    if (year < 2000) classic += w;
+  }
+  return {
+    positives,
+    genres: shares(genres),
+    languages: shares(langs),
+    recent: dated ? recent / dated : 0,
+    classic: dated ? classic / dated : 0,
+  };
 }
 
 /**

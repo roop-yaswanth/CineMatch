@@ -53,3 +53,19 @@ test("dislikes count against a language, and never enter the 'like' list", () =>
   assert.ok(taste.rated.every((r) => r.title), "rated has titles");
   assert.equal(taste.rated.length, 3, "only the loved and liked titles");
 });
+
+test("affinity is the spread of what the user rates up", () => {
+  const year = new Date().getFullYear();
+  const withYear = (items: HistoryItem[], y: number) => items.map((h) => ({ ...h, year: y }));
+  const taste = deriveTaste([
+    ...withYear(rated("love", "Thriller", "en", 2), year),
+    ...withYear(rated("like", "Drama", "ko", 2), 1995),
+    ...withYear(rated("dislike", "Drama", "ko", 3), 2010),
+  ]);
+  const a = taste.affinity!;
+  assert.equal(a.positives, 4);
+  assert.deepEqual(a.genres, { Thriller: 1 }, "drama nets below zero: no share");
+  assert.deepEqual(a.languages, { en: 1 });
+  assert.equal(a.recent, 4 / 6);
+  assert.equal(a.classic, 2 / 6);
+});
