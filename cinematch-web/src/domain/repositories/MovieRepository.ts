@@ -8,7 +8,6 @@
  */
 
 import type {
-  Recommendation,
   HistoryItem,
   MultiBucketResponse,
   RecommendationPreferences,
@@ -43,13 +42,4 @@ export interface ExploreRepository {
     sortBy?: string
   ): Promise<ExploreResponse>;
   discover(filters: DiscoverFilters): Promise<ExploreResponse>;
-}
-
-export interface CreditsRepository {
-  getCredits(tmdbId: number, kind?: "movie" | "tv"): Promise<import("@/lib/api").CreditsResponse>;
-  getSimilar(
-    tmdbId: number,
-    sessionId?: string | null,
-    n?: number
-  ): Promise<Recommendation[]>;
 }

@@ -16,9 +16,9 @@
 /* ── Contract ─────────────────────────────────────────────────────────── */
 
 /** The sheet shows IMDb (ours, always first), then these two. */
-export type ScoreSource = "tomatoes" | "letterboxd";
+type ScoreSource = "tomatoes" | "letterboxd";
 
-export interface FilmScore {
+interface FilmScore {
   source: ScoreSource;
   /** What the badge says: "94%", "4.5". */
   value: string;
@@ -28,13 +28,13 @@ export interface FilmScore {
   url: string | null;
 }
 
-export interface FilmRelease {
+interface FilmRelease {
   /** ISO dates ("2026-07-29"). */
   theatrical: string | null;
   digital: string | null;
 }
 
-export interface FilmAwardGroup {
+interface FilmAwardGroup {
   /** "Oscars", "Cannes", … */
   family: string;
   /** Category names without the ceremony prefix: "Best Picture". */
@@ -57,9 +57,9 @@ export interface FilmSeriesEntry {
 }
 
 /** Where each score badge links when MDBList has no page for it. */
-export type FilmLinkSite = "wikipedia" | "letterboxd" | "rottentomatoes";
+type FilmLinkSite = "wikipedia" | "letterboxd" | "rottentomatoes";
 
-export interface FilmLink {
+interface FilmLink {
   site: FilmLinkSite;
   label: string;
   url: string;
@@ -141,7 +141,7 @@ export function mergeExtras(scores: FilmExtras | null, facts: FilmExtras | null)
 
 /* ── MDBList scores ───────────────────────────────────────────────────── */
 
-export interface RawMdbRating {
+interface RawMdbRating {
   source?: unknown;
   value?: unknown;
   score?: unknown;
@@ -226,17 +226,17 @@ export function readMdbMovie(raw: RawMdbMovie | null, tmdbId: number): MdbFacts 
 
 /* ── Wikidata ─────────────────────────────────────────────────────────── */
 
-export interface SparqlBinding {
+interface SparqlBinding {
   [name: string]: { type?: string; value?: string } | undefined;
 }
 
-export interface SparqlAnswer {
+interface SparqlAnswer {
   results?: { bindings?: SparqlBinding[] };
 }
 
 const val = (b: SparqlBinding, k: string): string | null => str(b[k]?.value);
 
-export function bindings(answer: unknown): SparqlBinding[] | null {
+function bindings(answer: unknown): SparqlBinding[] | null {
   const b = (answer as SparqlAnswer | null)?.results?.bindings;
   return Array.isArray(b) ? b : null;
 }

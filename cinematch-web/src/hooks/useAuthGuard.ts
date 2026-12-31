@@ -45,13 +45,3 @@ export function useAuthGuard(opts: GuardOptions = {}) {
 
   return { session, isLoading, mounted, isAuthenticated: !!session };
 }
-
-/** Shorthand for pages that require a logged-in + onboarded user */
-export function useRequireOnboarded() {
-  return useAuthGuard({ requireOnboarding: true });
-}
-
-/** Shorthand for pages that only need a logged-in user */
-export function useRequireAuth() {
-  return useAuthGuard();
-}

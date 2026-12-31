@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 
 /**
  * Drives a scroll-depth bar by writing `transform` straight to the element.
@@ -50,24 +50,4 @@ export function useScrolledPast(offset = 2) {
     };
   }, [offset]);
   return past;
-}
-
-export function useDebouncedValue<T>(value: T, delay = 200) {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return debounced;
-}
-
-export function useLocalStorageFlag(key: string) {
-  const get = useCallback(() => {
-    try { return sessionStorage.getItem(key) === "1"; } catch { return false; }
-  }, [key]);
-  const set = useCallback((v: boolean) => {
-    try { if (v) sessionStorage.setItem(key, "1"); else sessionStorage.removeItem(key); } catch { }
-  }, [key]);
-  const clear = useCallback(() => { try { sessionStorage.removeItem(key); } catch { } }, [key]);
-  return { get, set, clear };
 }

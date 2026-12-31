@@ -15,7 +15,7 @@
 
 /* ── Contract (/api/anilist/tv → show page) ───────────────────────────── */
 
-export interface AnimeStreamEpisode {
+interface AnimeStreamEpisode {
   /** Episode number as the streaming service numbers it. */
   n: number;
   title: string;
@@ -53,7 +53,7 @@ export interface AnimeService {
   color: string | null;
 }
 
-export interface AnimeVoice {
+interface AnimeVoice {
   id: number;
   name: string;
   image: string | null;
@@ -162,7 +162,7 @@ export function normalizeTitle(s: string): string {
  * Comparable form of a person's name: also folds long-vowel spellings
  * ("Yuuma", "Yūma", "Yuma") and word order (given/family name first).
  */
-export function normalizePersonName(s: string): string {
+function normalizePersonName(s: string): string {
   return normalizeTitle(s)
     .replace(/ou/g, "o")
     .replace(/uu/g, "u")
@@ -209,7 +209,7 @@ export function isGenericEpisodeName(name: string): boolean {
 }
 
 /** "Episode 12 - The Title" → { n: 12, title: "The Title" }. */
-export function parseStreamingTitle(raw: string): { n: number; title: string } | null {
+function parseStreamingTitle(raw: string): { n: number; title: string } | null {
   const m = /^\s*Episode\s+(\d+)\s*[-–—:]\s*(.+?)\s*$/i.exec(raw);
   if (!m) return null;
   return { n: Number(m[1]), title: m[2] };
@@ -262,7 +262,7 @@ export function looksLikeAnime(show: { genres: string[]; origin_country?: string
 }
 
 /** AniList countries of origin a TMDB show may match. */
-export function animeCountries(originCountry: string[], lang: string | null): string[] {
+function animeCountries(originCountry: string[], lang: string | null): string[] {
   const hits = originCountry.filter((c) => ANIME_COUNTRIES.has(c));
   if (hits.length > 0) return hits;
   return (lang && LANGUAGE_COUNTRIES[lang]) || [];
@@ -290,12 +290,12 @@ function enumLabel(v: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-export function sourceLabel(s: string | null): string | null {
+function sourceLabel(s: string | null): string | null {
   return s ? enumLabel(s) : null;
 }
 
 /** "FALL", 2023 → "Fall 2023". */
-export function seasonLabel(season: string | null, year: number | null): string | null {
+function seasonLabel(season: string | null, year: number | null): string | null {
   if (season) return year ? `${enumLabel(season)} ${year}` : enumLabel(season);
   return year ? String(year) : null;
 }
@@ -370,7 +370,7 @@ fragment L on Media { id type format isAdult siteUrl title { romaji english nati
 
 /* ── Matching a TMDB show to AniList ──────────────────────────────────── */
 
-export interface AniDate {
+interface AniDate {
   year: number | null;
   month: number | null;
   day: number | null;
@@ -611,14 +611,14 @@ export function pickRoot(cands: AniCandidate[], tmdb: TmdbShowForMatch): AniCand
 }
 
 /** Episodes an entry counts for: its total, or what has aired while releasing. */
-export function resolveEpisodeCount(e: Pick<AniCandidate, "episodes" | "status" | "nextAiringEpisode">): number | null {
+function resolveEpisodeCount(e: Pick<AniCandidate, "episodes" | "status" | "nextAiringEpisode">): number | null {
   if (e.episodes != null) return e.episodes;
   if (e.status === "RELEASING" && e.nextAiringEpisode) return Math.max(0, e.nextAiringEpisode.episode - 1);
   return null;
 }
 
 /** Episodes an entry has aired so far. */
-export function airedCount(e: Pick<AniCandidate, "episodes" | "status" | "nextAiringEpisode">): number {
+function airedCount(e: Pick<AniCandidate, "episodes" | "status" | "nextAiringEpisode">): number {
   if (e.status === "NOT_YET_RELEASED") return 0;
   if (e.nextAiringEpisode) return Math.max(0, e.nextAiringEpisode.episode - 1);
   return e.episodes ?? 0;
@@ -923,7 +923,7 @@ export interface NextEpisodeView {
 }
 
 /** Scheduled episodes still to come (cached data can hold aired ones). */
-export function upcomingAiring(airing: AnimeShowData["airing"], nowSec: number): Array<{ episode: number; airingAt: number }> {
+function upcomingAiring(airing: AnimeShowData["airing"], nowSec: number): Array<{ episode: number; airingAt: number }> {
   if (!airing) return [];
   return airing.schedule.filter((s) => s.airingAt > nowSec).sort((a, b) => a.airingAt - b.airingAt).slice(0, 4);
 }
@@ -1029,7 +1029,7 @@ const serviceKey = (s: string) => normalizeTitle(s).replace(/ /g, "");
  * name inside the other with a short brand word around it (≤ 6 letters).
  * A longer extra ("… Channel" add-ons) is a different product.
  */
-export function matchService(providerName: string, services: AnimeService[]): AnimeService | undefined {
+function matchService(providerName: string, services: AnimeService[]): AnimeService | undefined {
   const p = serviceKey(providerName);
   return services.find((s) => {
     const k = serviceKey(s.site);
@@ -1167,7 +1167,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
  * At most one "rated" and one "popular" badge: the all-time rank when it is
  * top 100, else the best seasonal or yearly rank when it is top 10.
  */
-export function rankingLabels(raw: unknown, format: string | null): string[] {
+function rankingLabels(raw: unknown, format: string | null): string[] {
   const list = arr(raw)
     .map(obj)
     .filter((r): r is Obj => !!r)
@@ -1189,7 +1189,7 @@ export function rankingLabels(raw: unknown, format: string | null): string[] {
 }
 
 /** Up to 6 strong, non-spoiler, non-adult tags. */
-export function topTags(raw: unknown): string[] {
+function topTags(raw: unknown): string[] {
   return arr(raw)
     .map(obj)
     .filter((t): t is Obj => !!t && !!str(t.name) && (num(t.rank) ?? 0) >= 60 && t.isMediaSpoiler !== true && t.isGeneralSpoiler !== true && t.isAdult !== true)
@@ -1345,7 +1345,7 @@ export function recommendationCandidates(root: unknown): RawLinkMedia[] {
 const YEAR_SUFFIX = /\s*\(\d{4}\)\s*$/;
 
 /** What to search TMDB for: the English (else romaji) title without a year suffix. */
-export function tmdbSearchQuery(media: RawLinkMedia): string | null {
+function tmdbSearchQuery(media: RawLinkMedia): string | null {
   const t = media.title.english ?? media.title.romaji;
   return t ? t.replace(YEAR_SUFFIX, "") || t : null;
 }

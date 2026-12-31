@@ -12,7 +12,7 @@
  * panel share them.
  */
 
-export type StreamLinkType = "subscription" | "free" | "rent" | "buy" | "addon";
+type StreamLinkType = "subscription" | "free" | "rent" | "buy" | "addon";
 
 export type StreamLink = {
   /** The API's lower-case service id (one per streaming service). */
@@ -82,7 +82,7 @@ const ALIASES: Record<string, string> = {
  *  letters and digits, "+" spelled "plus", tier words ("premium", "standard",
  *  "with ads") and storefront suffixes ("amazon channel") dropped, then the
  *  alias table above maps known spelling differences to the API's id. */
-export function serviceKey(name: string): string {
+function serviceKey(name: string): string {
   const n = name
     .toLowerCase()
     .replace(/\+/g, " plus ")

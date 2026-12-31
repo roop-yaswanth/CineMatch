@@ -20,14 +20,14 @@ import type { TvmazeNext, TvmazeNextResponse } from "@/lib/tvmaze-core";
 
 /* ── Contract types (shared with /api/tmdb/tv routes) ─────────────────── */
 
-export interface TvEpisodeRef {
+interface TvEpisodeRef {
   season_number: number;
   episode_number: number;
   name: string | null;
   air_date: string | null;
 }
 
-export interface TvSeasonSummary {
+interface TvSeasonSummary {
   season_number: number;
   name: string;
   episode_count: number;
@@ -43,7 +43,7 @@ export interface TvCastMember {
   episode_count: number | null;
 }
 
-export interface TvSimilar {
+interface TvSimilar {
   id: number;
   name: string;
   poster_path: string | null;
@@ -194,7 +194,7 @@ export const tmdbTvUrl = (id: number) => `https://www.themoviedb.org/tv/${id}`;
 /* ── Setting: open shows in CineMatch (per device, on by default) ─────── */
 
 const showsInApp = createDeviceFlag("cm_shows_in_app", true);
-export const readShowsInApp = showsInApp.read;
+const readShowsInApp = showsInApp.read;
 export const setShowsInApp = showsInApp.set;
 export const useShowsInApp = showsInApp.useFlag;
 

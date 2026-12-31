@@ -96,24 +96,3 @@ export function buildReactionsMap(items: Array<{ tmdb_id: number; rating?: strin
   }
   return map;
 }
-
-/** Hook wrapper that fetches history + maintains reaction map */
-export function useHistoryReactions(sessionId?: string | null) {
-  const [reactions, setReactions] = useState<Record<number, UserReactionEntry>>({});
-  const refresh = useCallback(async () => {
-    if (!sessionId) return;
-    try {
-      const { apiGetHistory, writeHistoryCache, readHistoryCache } = await import("@/lib/api");
-      // seed from cache for instant paint
-      const cached = readHistoryCache(sessionId);
-      if (cached) setReactions(buildReactionsMap(cached as unknown as Array<{ tmdb_id: number; rating?: string | null }>));
-      const history = await apiGetHistory(sessionId);
-      if (Array.isArray(history)) {
-        writeHistoryCache(sessionId, history);
-        setReactions(buildReactionsMap(history as unknown as Array<{ tmdb_id: number; rating?: string | null }>));
-      }
-    } catch { /* best-effort */ }
-  }, [sessionId]);
-
-  return { reactions, setReactions, refresh, buildReactionsMap };
-}

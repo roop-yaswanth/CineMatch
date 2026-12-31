@@ -165,7 +165,7 @@ async function mdbFacts(tmdbId: number): Promise<{ facts: MdbFacts | null; ok: b
 
 /* ── TMDB briefs (series and award titles) ────────────────────────────── */
 
-export interface TmdbBrief {
+interface TmdbBrief {
   id: number;
   title: string;
   original_title?: string;
@@ -376,7 +376,7 @@ export async function getAwardIndex(): Promise<AwardIndex | null> {
   return lists ? buildAwardIndex(lists) : null;
 }
 
-export interface AwardRailMovie extends TmdbBrief {
+interface AwardRailMovie extends TmdbBrief {
   tmdb_id: number;
   award: AwardKey;
   award_year: number | null;

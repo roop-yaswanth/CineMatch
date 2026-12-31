@@ -16,7 +16,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 
-export interface ToastOptions {
+interface ToastOptions {
   message: string;
   /** Optional inline action — shown to the right of the message. */
   action?: { label: string; onClick: () => void };
@@ -34,26 +34,10 @@ interface ToastEntry extends ToastOptions {
 type Listener = (entries: ToastEntry[]) => void;
 
 let entries: ToastEntry[] = [];
-let nextId = 1;
 const listeners = new Set<Listener>();
 
 function emit() {
   for (const l of listeners) l(entries);
-}
-
-/** Show a toast. Accepts a string shorthand for the common "just a message" case. */
-export function toast(input: string | ToastOptions): void {
-  const opts: ToastOptions = typeof input === "string" ? { message: input } : input;
-  const id = nextId++;
-  const durationMs = opts.durationMs ?? (opts.action ? 5000 : 3200);
-  const entry: ToastEntry = { id, durationMs, ...opts };
-  entries = [...entries, entry];
-  emit();
-  // Auto-dismiss.
-  setTimeout(() => {
-    entries = entries.filter((e) => e.id !== id);
-    emit();
-  }, durationMs);
 }
 
 function dismiss(id: number) {

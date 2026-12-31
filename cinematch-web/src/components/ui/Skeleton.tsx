@@ -19,7 +19,7 @@ const baseBox: React.CSSProperties = {
 };
 
 /** A pulsing rectangle. Used inline for line-of-text placeholders. */
-export function SkeletonBox({
+function SkeletonBox({
   width,
   height,
   radius = 10,
@@ -56,26 +56,6 @@ export function SkeletonCard({ compact = false }: { compact?: boolean }) {
         <SkeletonBox height={11} width="80%" />
         <SkeletonBox height={9} width="50%" style={{ marginTop: 6 }} />
       </div>
-    </div>
-  );
-}
-
-/** A horizontal rail of poster skeletons, matching the rail layout. */
-export function SkeletonRail({ count = 6 }: { count?: number }) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        gap: "12px",
-        overflow: "hidden",
-        padding: "0 20px",
-      }}
-    >
-      {Array.from({ length: count }).map((_, i) => (
-        <div key={i} style={{ width: 140, flexShrink: 0 }}>
-          <SkeletonCard compact />
-        </div>
-      ))}
     </div>
   );
 }

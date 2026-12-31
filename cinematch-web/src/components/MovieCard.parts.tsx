@@ -10,7 +10,7 @@ type MovieLike = Movie | Recommendation | ExploreMovie;
 const NOW_MS = new Date().getTime();
 const CURRENT_YEAR = new Date().getFullYear();
 
-export function formatRuntime(runtime?: number | string | null): string {
+function formatRuntime(runtime?: number | string | null): string {
   if (!runtime) return "";
   const mins = typeof runtime === "string" ? parseInt(runtime, 10) : runtime;
   if (!mins || isNaN(mins) || mins <= 0) return "";
@@ -128,7 +128,7 @@ export const PosterInfo = memo(function PosterInfo({ movie, showFullDate = false
 
 PosterInfo.displayName = "PosterInfo";
 /** Release status in words ("In Theatres", "Coming 21 Oct", "Upcoming"), or null. */
-export function statusLabel(movie: MovieLike): string | null {
+function statusLabel(movie: MovieLike): string | null {
   if ("status" in movie && movie.status) {
     if (movie.status === "In Theatres" || movie.status === "Now Playing") return "In Theatres";
   }

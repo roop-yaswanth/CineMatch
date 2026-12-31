@@ -1,13 +1,4 @@
-/**
- * Domain types 
- * Single Reason to Change: domain model evolves (e.g., new field on Recommendation).
- * No reason to change because fetch, localStorage, or UI changed.
- */
 
-// --- Value Objects ---
-export type RatingValue = "love" | "like" | "dislike" | "skip" | "watchlist" | "not_watched";
-export type LanguageCode = string;
-export type GenreName = string;
 
 // --- Entities ---
 export interface Movie {
@@ -33,7 +24,7 @@ export interface Movie {
   certification?: string | null;
 }
 
-export interface Recommendation extends Movie {
+interface Recommendation extends Movie {
   trend_score?: number;
   popularity?: number;
   score?: number;

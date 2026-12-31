@@ -8,14 +8,14 @@
 
 const REQUEST_TIMEOUT_MS = 6_000;
 
-export class ServerSleepingError extends Error {
+class ServerSleepingError extends Error {
   isServerSleeping = true;
   constructor(message = "Server is waking up. Please retry after a minute.") {
     super(message);
     this.name = "ServerSleepingError";
   }
 }
-export class SessionExpiredError extends Error {
+class SessionExpiredError extends Error {
   isSessionExpired = true;
   constructor(message = "Your session has expired. Please sign in again.") {
     super(message);
@@ -23,7 +23,7 @@ export class SessionExpiredError extends Error {
     Object.setPrototypeOf(this, SessionExpiredError.prototype);
   }
 }
-export function isSessionExpiredError(err: unknown): boolean {
+function isSessionExpiredError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
   const e = err as Record<string, unknown>;
   if (e.isSessionExpired === true) return true;

@@ -2,7 +2,7 @@ import { httpRequest } from "@/infrastructure/http/HttpClient";
 import type { AuthRepository } from "@/domain/repositories/AuthRepository";
 import type { UserSession } from "@/domain/types/movie";
 
-export class HttpAuthRepository implements AuthRepository {
+class HttpAuthRepository implements AuthRepository {
   loginWithGoogle(credential: string, ageConfirmed = false): Promise<UserSession> {
     // P1: auth touches Mongo + Google verify — can exceed the 6s default on a
     // cold backend, flipping a slow login into a false "server sleeping".

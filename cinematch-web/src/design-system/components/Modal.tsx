@@ -1,32 +1,30 @@
 "use client";
 
 import * as React from "react";
-import { type ReactNode, type HTMLAttributes, useEffect, useRef, useCallback, useState } from "react";
+import { type ReactNode, type HTMLAttributes, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { spring } from "@/lib/motion";
 import { glassStyles, typographyStyles } from "../utils/styles";
-import { Button } from "./Button";
-import { Flex } from "./Layout";
 import { IconClose } from "@/components/shared/icons";
 
 // ISP: small, focused interfaces — clients depend only on what they use
-export interface ModalCoreProps {
+interface ModalCoreProps {
   isOpen: boolean;
   onClose: () => void;
   children: ReactNode;
 }
-export interface ModalHeaderProps {
+interface ModalHeaderProps {
   title?: ReactNode;
   description?: string;
   showCloseButton?: boolean;
   hideHeader?: boolean;
 }
-export interface ModalBehaviorProps {
+interface ModalBehaviorProps {
   closeOnOverlayClick?: boolean;
   closeOnEscape?: boolean;
 }
-export interface ModalStyleProps {
+interface ModalStyleProps {
   size?: "sm" | "md" | "lg" | "xl" | "full";
   variant?: "default" | "confirmation" | "bottom-sheet";
   footer?: ReactNode;
@@ -255,200 +253,4 @@ export function Modal({
 
   if (typeof window === "undefined") return null;
   return createPortal(modalContent, document.body);
-}
-
-export interface ConfirmDialogProps extends Omit<ModalProps, "variant" | "footer" | "children"> {
-  message: string;
-  confirmLabel?: string;
-  cancelLabel?: string;
-  confirmVariant?: "primary" | "danger";
-  onConfirm: () => void;
-  loading?: boolean;
-}
-
-export function ConfirmDialog({
-  isOpen,
-  onClose,
-  title = "Confirm",
-  message,
-  confirmLabel = "Confirm",
-  cancelLabel = "Cancel",
-  confirmVariant = "primary",
-  onConfirm,
-  loading = false,
-  ...props
-}: ConfirmDialogProps) {
-  return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title={title}
-      variant="confirmation"
-      size="sm"
-      footer={
-        <Flex gap="3" justify="end">
-          <Button variant="ghost" onClick={onClose} disabled={loading}>
-            {cancelLabel}
-          </Button>
-          <Button variant={confirmVariant} onClick={onConfirm} loading={loading}>
-            {confirmLabel}
-          </Button>
-        </Flex>
-      }
-      {...props}
-    >
-      <p style={{ ...typographyStyles.body, margin: 0 }}>{message}</p>
-    </Modal>
-  );
-}
-
-export interface BottomSheetProps extends Omit<ModalProps, "variant" | "size"> {
-  handle?: boolean;
-  snapPoints?: number[];
-  defaultSnap?: number;
-}
-
-export function BottomSheet({
-  isOpen,
-  onClose,
-  title,
-  description,
-  children,
-  handle = true,
-  className,
-  style,
-  ...props
-}: BottomSheetProps) {
-  return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title={title}
-      description={description}
-      variant="bottom-sheet"
-      size="full"
-      showCloseButton={false}
-      className={className}
-      style={style}
-      {...props}
-    >
-      {handle && (
-        <div
-          style={{
-            width: "36px",
-            height: "5px",
-            borderRadius: "999px",
-            background: "var(--hairline)",
-            margin: "0 auto var(--s-4)",
-            cursor: "grab",
-          }}
-        />
-      )}
-      {children}
-    </Modal>
-  );
-}
-
-export interface ToastProps extends HTMLAttributes<HTMLDivElement> {
-  type?: "info" | "success" | "warning" | "error" | "default";
-  title: string;
-  message?: string;
-  action?: ReactNode;
-  duration?: number;
-  onClose?: () => void;
-}
-
-export function Toast({ type = "default", title, message, action, duration = 4000, className, style }: ToastProps) {
-  const [visible, setVisible] = useState(true);
-
-  useEffect(() => {
-    if (duration > 0) {
-      const timer = setTimeout(() => setVisible(false), duration);
-      return () => clearTimeout(timer);
-    }
-  }, [duration]);
-
-  if (!visible) return null;
-
-  const typeStyles: Record<string, React.CSSProperties> = {
-    info: { borderLeft: "3px solid var(--color-blue)" },
-    success: { borderLeft: "3px solid var(--color-success)" },
-    warning: { borderLeft: "3px solid var(--color-yellow)" },
-    error: { borderLeft: "3px solid var(--color-danger)" },
-    default: { borderLeft: "3px solid var(--color-accent)" },
-  };
-
-  const icons: Record<string, ReactNode> = {
-    info: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-blue)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>,
-    success: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-success)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>,
-    warning: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-yellow)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>,
-    error: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-danger)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>,
-    default: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>,
-  };
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, x: 300, y: 20 }}
-      animate={{ opacity: 1, x: 0, y: 0 }}
-      exit={{ opacity: 0, x: 300, y: 20 }}
-      transition={{ ...spring.smooth, opacity: { duration: 0.22, ease: "easeOut" } }}
-      className={className}
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: "var(--s-3)",
-        padding: "var(--s-4) var(--s-5)",
-        background: "rgba(20, 22, 28, 0.96)",
-        backdropFilter: "blur(40px) saturate(1.6)",
-        WebkitBackdropFilter: "blur(40px) saturate(1.6)",
-        border: "1px solid var(--hairline)",
-        borderRadius: "var(--radius-lg)",
-        boxShadow: "var(--shadow-lg)",
-        minWidth: "300px",
-        maxWidth: "420px",
-        ...typeStyles[type],
-        ...style,
-      }}
-      role="alert"
-      aria-live="polite"
-    >
-      <div style={{ flexShrink: 0, marginTop: 2 }}>{icons[type]}</div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <p style={{ ...typographyStyles.h3, margin: 0 }}>{title}</p>
-        {message && <p style={{ ...typographyStyles.meta, margin: "var(--s-1) 0 0" }}>{message}</p>}
-      </div>
-      <Flex>
-        {action}
-        <Button variant="ghost" size="sm" onClick={() => setVisible(false)} style={{ padding: "4px 8px", flexShrink: 0 }}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
-        </Button>
-      </Flex>
-    </motion.div>
-  );
-}
-
-export function ToastContainer({ children, ...props }: { children: ReactNode } & HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div
-      style={{
-        position: "fixed",
-        bottom: "calc(24px + env(safe-area-inset-bottom))",
-        right: "24px",
-        left: "24px",
-        maxWidth: "480px",
-        margin: "0 auto",
-        zIndex: 200,
-        display: "flex",
-        flexDirection: "column",
-        gap: "var(--s-3)",
-        pointerEvents: "none",
-        ...props,
-      }}
-    >
-      <AnimatePresence>{React.Children.map(children, (child) => React.isValidElement(child) ? React.cloneElement(child as React.ReactElement<{ style?: React.CSSProperties }>, { style: { ...((child as React.ReactElement<{ style?: React.CSSProperties }>).props.style as React.CSSProperties), pointerEvents: "auto" } }) : child)}</AnimatePresence>
-    </div>
-  );
 }

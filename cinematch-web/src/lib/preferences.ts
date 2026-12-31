@@ -22,6 +22,3 @@ export const GENRES = [
   "Drama", "Family", "Fantasy", "Horror", "Mystery", "Romance",
   "Science Fiction", "Thriller",
 ] as const;
-
-export type LanguageCode = typeof LANGUAGES[number]["code"];
-export type GenreName = typeof GENRES[number];

@@ -36,7 +36,7 @@ const IconSearch = () => (
 
 /* ── Tour Step Data ─────────────────────────────────────────────────────── */
 
-export interface TourStep {
+interface TourStep {
   id: string;
   label: string;
   description: string;
@@ -46,7 +46,7 @@ export interface TourStep {
   icon: React.ReactNode;
 }
 
-export const TOUR_STEPS: TourStep[] = [
+const TOUR_STEPS: TourStep[] = [
   {
     id: "dashboard",
     label: "Dashboard",
@@ -96,14 +96,14 @@ export const TOUR_STEPS: TourStep[] = [
 
 /* ── LocalStorage helpers ───────────────────────────────────────────────── */
 
-export function tutorialSeenKey(userId?: string | null): string {
+function tutorialSeenKey(userId?: string | null): string {
   return userId ? `cinematch_tutorial_seen_${userId}` : "cinematch_tutorial_seen";
 }
 export function hasSeenTutorial(userId?: string | null): boolean {
   if (typeof window === "undefined") return true;
   try { return localStorage.getItem(tutorialSeenKey(userId)) === "1"; } catch { return true; }
 }
-export function markTutorialSeen(userId?: string | null): void {
+function markTutorialSeen(userId?: string | null): void {
   if (typeof window === "undefined") return;
   try { localStorage.setItem(tutorialSeenKey(userId), "1"); } catch { }
 }

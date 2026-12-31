@@ -13,7 +13,7 @@ export const AGE_GROUP_OPTIONS = [
   "18-24", "25-34", "35-44", "45-54", "55+", "Prefer not to say",
 ] as const;
 
-export const REGION_LANGUAGE_MAP: Record<string, string[]> = {
+const REGION_LANGUAGE_MAP: Record<string, string[]> = {
   India: ["hi", "te", "ta", "ml", "kn"],
   USA: ["en"],
   Canada: ["en", "fr"],
@@ -27,7 +27,7 @@ export const REGION_LANGUAGE_MAP: Record<string, string[]> = {
   Other: ["en"],
 };
 
-export const LANGUAGE_LABELS: Record<string, string> = {
+const LANGUAGE_LABELS: Record<string, string> = {
   ar: "Arabic", bn: "Bengali", cn: "Cantonese", da: "Danish",
   de: "German", el: "Greek", en: "English", es: "Spanish",
   fa: "Persian", fi: "Finnish", fr: "French", he: "Hebrew",
@@ -48,7 +48,7 @@ export function regionLanguages(region?: string): string[] {
   return REGION_LANGUAGE_MAP[region || "Other"] ?? ["en"];
 }
 
-export { LANGUAGES, GENRES } from "@/lib/preferences";
+;
 
 export const LANGUAGE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "all", label: "All Languages" },

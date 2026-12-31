@@ -17,7 +17,7 @@ export interface StackLike {
   byLanguage?: Record<string, Recommendation[]>;
 }
 
-export type ShelfVariant = "spotlight" | "ranked" | "poster";
+type ShelfVariant = "spotlight" | "ranked" | "poster";
 
 export interface Shelf {
   id: string;
@@ -74,7 +74,7 @@ function votesOf(m: Recommendation): number {
 
 /** Bayesian prominence score: blends IMDb score with cultural recognition (vote scale).
  *  Ensures globally & regionally prominent hit films rise to lead every stack. */
-export function prominenceScore(m: Recommendation): number {
+function prominenceScore(m: Recommendation): number {
   const r = ratingOf(m);
   const v = votesOf(m);
   if (r <= 0) return 0;
@@ -107,7 +107,7 @@ function interleaveRoundRobin<T>(arrays: T[][]): T[] {
  *  the backend, so only within-bucket ranks are meaningful. Movies from
  *  payloads without scores (old caches, pre-score backend) get no entry and
  *  every consumer falls back to prominence-only ordering. */
-export type FitMap = Map<number, number>;
+type FitMap = Map<number, number>;
 
 function computePersonalFit(buckets: Recommendation[][]): FitMap {
   const fit: FitMap = new Map();

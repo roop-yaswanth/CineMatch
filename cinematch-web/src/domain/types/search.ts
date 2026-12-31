@@ -1,6 +1,6 @@
 import type { Movie } from "./movie";
 
-export interface SearchResult {
+interface SearchResult {
   tmdb_id: number;
   title: string;
   year?: number;
@@ -13,13 +13,13 @@ export interface SearchResult {
   overview?: string;
 }
 
-export interface MultiSearchMovie extends SearchResult {
+interface MultiSearchMovie extends SearchResult {
   primary_genre?: string;
   vote_average?: number;
   source: "db" | "tmdb" | "imdb";
   imdb_url?: string;
 }
-export interface MultiSearchTv {
+interface MultiSearchTv {
   tmdb_id: number;
   name: string;
   year?: number;
@@ -30,7 +30,7 @@ export interface MultiSearchTv {
   genres: string[];
   vote_average?: number;
 }
-export interface MultiSearchPerson {
+interface MultiSearchPerson {
   tmdb_id: number;
   name: string;
   profile_path?: string;
@@ -38,7 +38,7 @@ export interface MultiSearchPerson {
   popularity?: number;
   known_for: Array<{ id: number; title: string; media_type?: string; poster_path?: string }>;
 }
-export type MultiSearchTopItem =
+type MultiSearchTopItem =
   | ({ media_type: "movie" } & MultiSearchMovie)
   | ({ media_type: "tv" } & MultiSearchTv)
   | ({ media_type: "person" } & MultiSearchPerson);
@@ -50,7 +50,7 @@ export interface MultiSearchResponse {
   top?: MultiSearchTopItem[];
 }
 
-export interface ExploreMovie extends Movie {
+interface ExploreMovie extends Movie {
   tmdb_id: number;
 }
 
@@ -62,7 +62,7 @@ export interface ExploreResponse {
   total_pages: number;
 }
 
-export type DiscoverSort =
+type DiscoverSort =
   | "popularity.desc"
   | "popularity.asc"
   | "vote_average.desc"

@@ -20,7 +20,7 @@ import type {
 import type { MultiBucketResponse, RecommendationPreferences, HistoryItem } from "@/domain/types/movie";
 import type { MultiSearchResponse, ExploreCategory, ExploreResponse, DiscoverFilters } from "@/domain/types/search";
 
-export class HttpRecommendationRepository implements RecommendationRepository {
+class HttpRecommendationRepository implements RecommendationRepository {
   async getMultiBuckets(
     sessionId: string,
     prefs: RecommendationPreferences & { per_bucket_k?: number; exclude_ids?: number[] }
@@ -51,7 +51,7 @@ export class HttpRecommendationRepository implements RecommendationRepository {
   }
 }
 
-export class HttpSearchRepository implements SearchRepository {
+class HttpSearchRepository implements SearchRepository {
   private cache = new Map<string, MultiSearchResponse>();
   private max = 30;
   async searchMulti(query: string): Promise<MultiSearchResponse> {
@@ -77,7 +77,7 @@ export class HttpSearchRepository implements SearchRepository {
   }
 }
 
-export class HttpExploreRepository implements ExploreRepository {
+class HttpExploreRepository implements ExploreRepository {
   async explore(category: ExploreCategory, page = 1, region?: string, lang?: string, genre?: string, sortBy?: string): Promise<ExploreResponse> {
     const params = new URLSearchParams({ category, page: String(page) });
     if (region) params.set("region", region);

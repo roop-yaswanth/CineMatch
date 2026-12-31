@@ -41,7 +41,7 @@ function write(key: string, value: string | null) {
   } catch { /* private mode: the choice lasts for this page only */ }
 }
 
-export function readAgeScreen(): AgeScreen {
+function readAgeScreen(): AgeScreen {
   const v = read(AGE_KEY);
   if (v === "adult") return "adult";
   // "minor:<ms>" — blocked until the date they turn 18, then asked again.
@@ -94,7 +94,7 @@ export function useAgeScreen(): AgeScreen {
   return useSyncExternalStore(subscribeAge, readAgeScreen, () => null);
 }
 
-export function readTrailerConsent(): TrailerConsent {
+function readTrailerConsent(): TrailerConsent {
   const v = read(TRAILER_KEY);
   return v === "granted" || v === "denied" ? v : null;
 }

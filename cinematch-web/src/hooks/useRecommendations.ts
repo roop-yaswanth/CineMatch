@@ -29,7 +29,7 @@ import type { Collection } from "@/components/dashboard/CollectionOverlay";
 import type { DetailMovie } from "@/components/modals/MovieDetailModal";
 
 export type RecommendationAction = "love" | "like" | "dislike" | "remove" | "watchlist" | "skip" | "remove_rating" | "remove_watchlist" | "not_watched";
-export type StackId = "hollywood" | "matched" | "other" | string;
+type StackId = "hollywood" | "matched" | "other" | string;
 
 /** The gated pools' own floor (`_CROSSLANG_MIN_RATING` / `_CROSSLANG_MIN_VOTES`):
  *  a 6.3 from a few hundred votes is not a verdict yet. */

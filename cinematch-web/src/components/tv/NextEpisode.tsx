@@ -18,7 +18,7 @@ const weekdayDate = new Intl.DateTimeFormat(undefined, { weekday: "long", month:
 const laterFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
 /** Seconds since the epoch, refreshed every minute while mounted. */
-export function useNowSeconds(): number {
+function useNowSeconds(): number {
   const [now, setNow] = useState(() => Date.now() / 1000);
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now() / 1000), 60_000);

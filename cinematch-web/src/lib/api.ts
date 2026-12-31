@@ -21,7 +21,7 @@ const API_BASE = "";
 const REQUEST_TIMEOUT_MS = 6_000;
 const MAX_RETRIES = 0; // Don't hang user in retries when server is sleeping
 
-export class ServerSleepingError extends Error {
+class ServerSleepingError extends Error {
   isServerSleeping = true;
   constructor(message = "Server is waking up from sleep mode. Please retry after 2 minutes.") {
     super(message);
@@ -29,7 +29,7 @@ export class ServerSleepingError extends Error {
   }
 }
 
-export class SessionExpiredError extends Error {
+class SessionExpiredError extends Error {
   isSessionExpired = true;
   constructor(message = "Your session has expired. Please sign in again.") {
     super(message);
@@ -54,7 +54,7 @@ export function isSessionExpiredError(err: unknown): boolean {
   );
 }
 
-export interface RequestOptions extends RequestInit {
+interface RequestOptions extends RequestInit {
   retries?: number;
   retryDelay?: number;
   timeout?: number;
@@ -193,7 +193,7 @@ export interface Movie {
   certification?: string | null;
 }
 
-export interface UserProfile {
+interface UserProfile {
   preferred_languages?: string[];
   preferred_genres?: string[];
   genre_picks?: string[];
@@ -330,8 +330,8 @@ export interface HistoryItem {
 export {
   REGION_OPTIONS,
   AGE_GROUP_OPTIONS,
-  REGION_LANGUAGE_MAP,
-  LANGUAGE_LABELS,
+  
+  
   languageLabel,
   regionLanguages,
 } from "@/domain/config/appConfig";
@@ -360,34 +360,6 @@ export async function apiExportAccount(): Promise<Blob> {
 /** Permanently erase the signed-in account and all data keyed to it. */
 export async function apiDeleteAccount(): Promise<{ status: string }> {
   return request<{ status: string }>("/api/account", { method: "DELETE", retries: 0, timeout: 30000 });
-}
-
-/** Re-establish a session from a previously issued signed auth token. Throws on
- *  401 (expired/invalid) — callers should treat that as "must sign in again". */
-export async function apiAuthRefresh(authToken: string): Promise<UserSession> {
-  return request<UserSession>("/api/auth/refresh", {
-    method: "POST",
-    body: JSON.stringify({ auth_token: authToken }),
-  });
-}
-
-/** P0: cookie-based refresh — relies on the httpOnly `auth_token` cookie set
- *  by the proxy (forwarded server-side as `x-auth-token`). No secret touches
- *  JS/localStorage. Same-origin fetch sends cookies automatically. */
-export async function apiAuthRefreshFromCookie(): Promise<UserSession> {
-  return request<UserSession>("/api/auth/refresh", {
-    method: "POST",
-    body: JSON.stringify({}),
-  });
-}
-
-/** Best-effort server-side session invalidation on explicit logout. Failures are
- *  non-fatal — the client clears its local session regardless. */
-export async function apiLogout(sessionId: string): Promise<void> {
-  await request<{ status: string }>("/api/logout", {
-    method: "POST",
-    body: JSON.stringify({ session_id: sessionId }),
-  });
 }
 
 /* ─── IMDB enrichment (detail modal only) ─────────────────────────────────────
@@ -499,16 +471,6 @@ export async function apiOnboardingMore(sessionId: string): Promise<OnboardingSt
   });
 }
 
-export async function apiOnboardingNav(
-  sessionId: string,
-  direction: "prev" | "next"
-): Promise<OnboardingState> {
-  return request<OnboardingState>("/api/onboarding/nav", {
-    method: "POST",
-    body: JSON.stringify({ session_id: sessionId, direction }),
-  });
-}
-
 export async function apiUndoOnboarding(
   sessionId: string
 ): Promise<OnboardingState> {
@@ -533,27 +495,6 @@ export async function apiEscapeObscure(
   return request<OnboardingState>("/api/onboarding/escape_obscure", {
     method: "POST",
     body: JSON.stringify({ session_id: sessionId }),
-  });
-}
-
-export async function apiGenerateRecommendations(
-  sessionId: string,
-  preferences?: {
-    age_group?: string;
-    region?: string;
-    languages?: string[];
-    genres?: string[];
-    include_classics?: boolean;
-    semantic_index?: string;
-    update_profile?: boolean;
-  }
-): Promise<RecommendationPage> {
-  return request<RecommendationPage>("/api/recommendations", {
-    method: "POST",
-    body: JSON.stringify({ session_id: sessionId, ...preferences }),
-    retries: 2,
-    // see apiBuildSlate — must outlive the proxy timeout.
-    timeout: 30000,
   });
 }
 
@@ -734,7 +675,7 @@ export function invalidateHistoryCache(sessionId: string): void {
   } catch { /* ignore */ }
 }
 
-export interface SearchResult {
+interface SearchResult {
   tmdb_id: number;
   title: string;
   year?: number;
@@ -745,11 +686,6 @@ export interface SearchResult {
   imdb_votes?: number;
   genres: string[];
   overview?: string;
-}
-
-export interface SearchResponse {
-  results: SearchResult[];
-  total: number;
 }
 
 export interface MultiSearchMovie extends SearchResult {
@@ -829,15 +765,6 @@ export async function apiSearchMulti(query: string): Promise<MultiSearchResponse
   } catch {
     return { movies: [], tv: [], people: [] };
   }
-}
-
-export async function apiSearchMovies(
-  query: string,
-  limit: number = 20
-): Promise<SearchResponse> {
-  return request<SearchResponse>(
-    `/api/search?q=${encodeURIComponent(query)}&limit=${limit}`
-  );
 }
 
 export async function apiUpdatePreferences(
@@ -995,37 +922,6 @@ export type DiscoverSort =
   | "revenue.desc"
   | "title.asc";
 
-export interface DiscoverFilters {
-  sort_by?: DiscoverSort;
-  with_genres?: number[];
-  year_from?: number;
-  year_to?: number;
-  with_original_language?: string;
-  vote_average_gte?: number;
-  vote_count_gte?: number;
-  region?: string;
-  page?: number;
-  /** Titles per page: 20 (TMDB's own, default) or 40. */
-  per_page?: 20 | 40;
-}
-
-export async function apiDiscover(filters: DiscoverFilters): Promise<ExploreResponse> {
-  const params = new URLSearchParams();
-  if (filters.sort_by) params.set("sort_by", filters.sort_by);
-  if (filters.with_genres?.length) params.set("with_genres", filters.with_genres.join(","));
-  if (filters.year_from) params.set("year_from", String(filters.year_from));
-  if (filters.year_to) params.set("year_to", String(filters.year_to));
-  if (filters.with_original_language) params.set("with_original_language", filters.with_original_language);
-  if (filters.vote_average_gte != null) params.set("vote_average_gte", String(filters.vote_average_gte));
-  if (filters.vote_count_gte != null) params.set("vote_count_gte", String(filters.vote_count_gte));
-  if (filters.region) params.set("region", filters.region);
-  params.set("page", String(filters.page ?? 1));
-  if (filters.per_page) params.set("per_page", String(filters.per_page));
-  const res = await fetchSameOrigin(`/api/tmdb/discover?${params.toString()}`);
-  if (!res.ok) throw new Error(`Discover fetch failed: ${res.status}`);
-  return res.json();
-}
-
 /** Response shape from /api/tmdb/hero — trending movies + rotation epoch. */
 export interface TrendingHeroResponse {
   results: Recommendation[];
@@ -1165,18 +1061,6 @@ export async function apiCredits(tmdbId: number, kind: "movie" | "tv" = "movie")
   })();
   creditsInflight.set(key, p);
   return p;
-}
-
-/**
- * Fire-and-forget warmer used on hover. Kicks off the credits + similar fetches
- * so the modal opens with data ready. Safe to call repeatedly — both targets
- * dedupe in-flight requests.
- */
-export function prefetchMovieDetails(tmdbId: number, meta?: SimilarSeedMeta): void {
-  if (!tmdbId) return;
-  // No await: we just want the underlying cache to fill in the background.
-  void apiCredits(tmdbId, "movie").catch(() => { });
-  void apiSimilarMovies(tmdbId, null, 20, meta).catch(() => { });
 }
 
 const crossLangCache = new Map<string, Record<string, Recommendation[]>>();
@@ -1393,7 +1277,7 @@ export function fetchTrailerKey(tmdbId: number): Promise<string | null> {
   return p;
 }
 
-export async function fetchTmdbPoster(tmdbId: number): Promise<string | null> {
+async function fetchTmdbPoster(tmdbId: number): Promise<string | null> {
   return (await fetchTmdbArt(tmdbId))?.poster_path ?? null;
 }
 

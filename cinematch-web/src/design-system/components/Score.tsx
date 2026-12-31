@@ -26,7 +26,7 @@ import { useAward } from "@/lib/awards";
  * Styles: globals.css, "Ratings & awards design system" (.ds-*).
  */
 
-export type ScoreSourceKey = "imdb" | "tomatoes" | "letterboxd";
+type ScoreSourceKey = "imdb" | "tomatoes" | "letterboxd";
 
 const SOURCE_NAME: Record<ScoreSourceKey, string> = {
   imdb: "IMDb",
@@ -77,7 +77,7 @@ function LetterboxdMark() {
   );
 }
 
-export function ScoreMark({ source, fresh }: { source: ScoreSourceKey; fresh?: boolean }) {
+function ScoreMark({ source, fresh }: { source: ScoreSourceKey; fresh?: boolean }) {
   if (source === "imdb") return <ImdbMark />;
   if (source === "tomatoes") return <TomatoMark fresh={fresh} />;
   return <LetterboxdMark />;

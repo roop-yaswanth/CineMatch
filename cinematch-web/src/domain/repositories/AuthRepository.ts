@@ -12,12 +12,3 @@ export interface AuthRepository {
   refreshSessionFromCookie(): Promise<UserSession>;
   logout(sessionId: string): Promise<void>;
 }
-
-export interface SessionStore {
-  getSession(): UserSession | null;
-  saveSession(session: UserSession): void;
-  clearSession(): void;
-  getAuthToken(): string | null;
-  saveAuthToken(token: string): void;
-  clearAuthToken(): void;
-}

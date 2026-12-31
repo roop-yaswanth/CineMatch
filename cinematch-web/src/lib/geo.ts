@@ -15,7 +15,7 @@
  * The country comes from Vercel's edge (`x-vercel-ip-country`); it is absent
  * in local dev, so nothing is blocked there.
  */
-export const BLOCKED_COUNTRIES = new Set(["CN", "RU"]);
+const BLOCKED_COUNTRIES = new Set(["CN", "RU"]);
 
 export function isBlockedCountry(country: string | null | undefined): boolean {
   return !!country && BLOCKED_COUNTRIES.has(country.toUpperCase());

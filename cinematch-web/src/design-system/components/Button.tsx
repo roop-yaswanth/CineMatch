@@ -4,8 +4,8 @@ import * as React from "react";
 import { forwardRef, type ReactNode } from "react";
 import { motion, type HTMLMotionProps } from "framer-motion";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "glass" | "rating" | "danger";
-export type ButtonSize = "sm" | "md" | "lg";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "glass" | "rating" | "danger";
+type ButtonSize = "sm" | "md" | "lg";
 
 export interface ButtonProps extends Omit<HTMLMotionProps<"button">, "children"> {
   variant?: ButtonVariant;
@@ -157,14 +157,14 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
 
 Button.displayName = "Button";
 
-export interface IconButtonProps extends Omit<HTMLMotionProps<"button">, "children"> {
+interface IconButtonProps extends Omit<HTMLMotionProps<"button">, "children"> {
   variant?: ButtonVariant;
   size?: ButtonSize;
   "aria-label": string;
   children: ReactNode;
 }
 
-export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
+const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
   ({ variant = "glass", size = "md", "aria-label": ariaLabel, children, className, style, onClick, disabled, ...props }, ref) => {
     const isDisabled = disabled;
     const iconSize = size === "sm" ? 36 : size === "md" ? 44 : 48;
@@ -201,7 +201,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
 
 IconButton.displayName = "IconButton";
 
-export interface RatingButtonProps extends Omit<HTMLMotionProps<"button">, "children" | "type"> {
+interface RatingButtonProps extends Omit<HTMLMotionProps<"button">, "children" | "type"> {
   type: "love" | "like" | "dislike" | "skip";
   label: string;
   emoji?: string;
@@ -235,7 +235,7 @@ const ratingTypeStyles = {
   },
 };
 
-export const RatingButton = forwardRef<HTMLButtonElement, RatingButtonProps>(
+const RatingButton = forwardRef<HTMLButtonElement, RatingButtonProps>(
   ({ type, label, emoji, shortcut, className, style, onClick, disabled, ...props }, ref) => {
     const combinedStyle = {
       ...baseStyle,

@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import type { AwardIndex, AwardIndexResponse, AwardKey } from "@/lib/film-extras-core";
-import type { AwardRailMovie, AwardRailPage } from "@/lib/film-extras-server";
+import type { AwardRailPage } from "@/lib/film-extras-server";
 
 /**
  * Which films won an award we badge (Best Picture, Palme d'Or, Golden Lion,
@@ -41,7 +41,7 @@ export function useAward(tmdbId: number | null | undefined): { award: AwardKey; 
   return tmdbId && idx ? idx[tmdbId] ?? null : null;
 }
 
-export type { AwardRailMovie };
+;
 
 /** A page of award winners; the cursor counts candidates, including titles
  *  whose TMDB details were unavailable, so a missing record never skips one. */

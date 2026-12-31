@@ -1,45 +1,9 @@
 import type { CSSProperties } from 'react';
 
-export type TokenValue = string | number;
+type TokenValue = string | number;
 export type StyleObject = CSSProperties & {
   [key: `--${string}`]: TokenValue;
 };
-
-export const cssVar = (name: string, value: TokenValue): StyleObject => ({
-  [name.startsWith('--') ? name : `--${name}`]: value,
-});
-
-export const token = {
-  color: (path: string) => `var(--color-${path.replace(/\./g, '-')})`,
-  spacing: (path: string) => `var(--s-${path})`,
-  radius: (path: string) => `var(--radius-${path})`,
-  shadow: (path: string) => `var(--shadow-${path})`,
-  motion: {
-    easing: (path: string) => `var(--ease-${path})`,
-    duration: (path: string) => `var(--dur-${path})`,
-  },
-  blur: (path: string) => `var(--blur-${path})`,
-  typography: {
-    size: (path: string) => `var(--fs-${path})`,
-    lineHeight: (path: string) => `var(--lh-${path})`,
-    tracking: (path: string) => `var(--tracking-${path})`,
-  },
-  zIndex: (path: string) => `var(--z-${path})`,
-} as const;
-
-export function createStyleObject(styles: Record<string, TokenValue>): StyleObject {
-  const result: StyleObject = {};
-  for (const [key, value] of Object.entries(styles)) {
-    if (key.startsWith('--')) {
-      result[key as `--${string}`] = value;
-    } else {
-      // TokenValue is string | number — safe for CSSProperties values.
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      result[key as keyof CSSProperties] = value as any;
-    }
-  }
-  return result;
-}
 
 export function mergeStyles(...styles: (StyleObject | CSSProperties | boolean | undefined)[]): React.CSSProperties {
   return Object.assign({}, ...styles.filter((s): s is StyleObject | CSSProperties => Boolean(s))) as React.CSSProperties;
@@ -92,83 +56,6 @@ export const glassStyles = {
     borderBottom: '1px solid rgba(255, 255, 255, 0.12)',
     boxShadow: '0 1px 0 0 rgba(255, 255, 255, 0.18) inset, 0 8px 32px rgba(0, 0, 0, 0.32)',
     position: 'relative',
-  },
-} as const;
-
-export const buttonStyles = {
-  base: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 'var(--s-2)',
-    padding: '11px 22px',
-    borderRadius: 'var(--radius-pill)',
-    fontSize: 'var(--fs-md)',
-    fontWeight: 600,
-    letterSpacing: 'var(--tracking-snug)',
-    lineHeight: 1,
-    cursor: 'pointer',
-    border: 'none',
-    textDecoration: 'none',
-    transition: 'background var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out), transform var(--dur-fast) var(--ease-out), opacity var(--dur-base) var(--ease-out)',
-    WebkitTapHighlightColor: 'transparent',
-  },
-  primary: {
-    background: '#fff',
-    color: '#0a0a0f',
-    boxShadow: '0 6px 22px rgba(0, 0, 0, 0.45)',
-  },
-  secondary: {
-    background: 'rgba(28, 30, 36, 0.66)',
-    color: 'var(--color-text-primary)',
-    border: '1px solid rgba(255, 255, 255, 0.18)',
-    backdropFilter: 'blur(20px) saturate(1.4)',
-    WebkitBackdropFilter: 'blur(20px) saturate(1.4)',
-  },
-  ghost: {
-    background: 'transparent',
-    color: 'var(--color-text-secondary)',
-    padding: '8px 14px',
-  },
-  sm: {
-    padding: '7px 14px',
-    fontSize: 'var(--fs-sm)',
-  },
-} as const;
-
-export const inputStyles = {
-  base: {
-    width: '100%',
-    padding: '13px 40px 13px 44px',
-    borderRadius: '14px',
-    border: '1px solid rgba(255, 255, 255, 0.10)',
-    background: 'rgba(28, 30, 36, 0.82)',
-    color: 'var(--color-text-primary)',
-    fontSize: '16px',
-    fontWeight: 400,
-    letterSpacing: '-0.005em',
-    outline: 'none',
-    transition: 'border-color var(--dur-base) var(--ease-out), background var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out)',
-    WebkitAppearance: 'none',
-    appearance: 'none',
-  },
-  focus: {
-    borderColor: 'rgba(255, 255, 255, 0.30)',
-    background: 'rgba(36, 38, 46, 0.92)',
-    boxShadow: '0 0 0 3px rgba(255, 255, 255, 0.08), 0 1px 0 0 rgba(255, 255, 255, 0.06) inset',
-  },
-} as const;
-
-export const cardStyles = {
-  poster: {
-    position: 'relative',
-    borderRadius: 'var(--radius-poster)',
-    overflow: 'hidden',
-    background: 'rgba(20, 20, 28, 0.4)',
-    isolation: 'isolate',
-  },
-  posterHover: {
-    transform: 'translateY(-4px) scale(1.02)',
   },
 } as const;
 
@@ -245,31 +132,6 @@ export const typographyStyles = {
   },
 } as const;
 
-export const layoutStyles = {
-  container: {
-    width: '100%',
-    maxWidth: '1400px',
-    margin: '0 auto',
-    padding: '0 var(--s-header-x)',
-  },
-  section: {
-    marginBottom: 'var(--s-section-gap)',
-  },
-  rail: {
-    display: 'flex',
-    gap: 'var(--s-card-gap)',
-    overflowX: 'auto',
-    padding: '6px var(--s-header-x) 16px',
-    scrollbarWidth: 'none',
-    WebkitOverflowScrolling: 'touch',
-  },
-  grid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
-    gap: '20px 14px',
-  },
-} as const;
-
 export const badgeStyles = {
   base: {
     display: 'inline-flex',
@@ -312,25 +174,5 @@ export const badgeStyles = {
     whiteSpace: 'nowrap',
     letterSpacing: '0.01em',
     pointerEvents: 'none',
-  },
-} as const;
-
-export const skeletonStyles = {
-  base: {
-    position: 'relative',
-    overflow: 'hidden',
-    background: 'rgba(255, 255, 255, 0.04)',
-    borderRadius: '12px',
-  },
-  shimmer: {
-    position: 'absolute',
-    inset: 0,
-    background: 'linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.06) 50%, transparent 100%)',
-    backgroundSize: '200% 100%',
-    animation: 'shimmer 1.6s linear infinite',
-  },
-  grain: {
-    position: 'relative',
-    overflow: 'hidden',
   },
 } as const;

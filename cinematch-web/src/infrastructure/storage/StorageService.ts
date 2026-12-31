@@ -45,7 +45,6 @@ export class StorageService {
 
 // Lazy, safe singletons — no side effect at import time (window may be undefined during SSR)
 export const localStore = new StorageService(typeof window !== "undefined" ? window.localStorage : null);
-export const sessionStore = new StorageService(typeof window !== "undefined" ? window.sessionStorage : null);
 
 /**
  * clearRecsCache — Law of Demeter helper.

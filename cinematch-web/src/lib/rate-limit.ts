@@ -15,7 +15,7 @@ interface Bucket {
 
 const MAX_BUCKETS = 5000;
 
-export interface RateLimitResult {
+interface RateLimitResult {
   allowed: boolean;
   remaining: number;
   retryAfterSeconds: number;

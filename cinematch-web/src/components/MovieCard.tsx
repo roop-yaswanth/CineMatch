@@ -10,8 +10,8 @@ import { StatusBadge, PosterInfo, CardCaption } from "./MovieCard.parts";
 import { AwardPill } from "@/design-system/components/Score";
 import { useAward } from "@/lib/awards";
 import { useImdbRating } from "@/lib/imdbRatings";
-export type QuickAction = "dislike" | "like" | "love" | "watchlist";
-export type ActionType = QuickAction;
+type QuickAction = "dislike" | "like" | "love" | "watchlist";
+type ActionType = QuickAction;
 
 type MovieLike = Movie | Recommendation | ExploreMovie;
 

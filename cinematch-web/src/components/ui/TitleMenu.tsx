@@ -6,7 +6,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { spring } from "@/lib/motion";
 import { useMounted } from "@/lib/useMounted";
 
-export interface TitleMenuOption<T extends string> {
+interface TitleMenuOption<T extends string> {
   id: T;
   label: string;
   description?: string;

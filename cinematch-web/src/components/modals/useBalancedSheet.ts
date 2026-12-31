@@ -34,7 +34,7 @@ const GAP: Record<SheetSlot, number> = { L: 24, M: 16, R: 28 };
 /** About never shrinks below ~6 lines when it has that much text. */
 const ABOUT_MIN = 13 * 1.6 * 6;
 
-export interface ColumnInput {
+interface ColumnInput {
   /** Base heights without the movable blocks; R without About's text. */
   base: Record<SheetSlot, number>;
   /** Each block's height in each column (0 = no block). */
@@ -46,7 +46,7 @@ export interface ColumnInput {
   hasRight: boolean;
 }
 
-export interface Placement {
+interface Placement {
   facts: SheetSlot;
   awards: SheetSlot;
   /** About's text height in R. */
@@ -61,7 +61,7 @@ export interface Placement {
  * About text left to scroll, so blocks don't crowd About into a slot when
  * there is room elsewhere. Ties keep poster → middle → right.
  */
-export function choosePlacement(input: ColumnInput): Placement {
+function choosePlacement(input: ColumnInput): Placement {
   const slots: SheetSlot[] = input.hasRight ? ["L", "M", "R"] : ["L", "M"];
   const { natural, min } = input.about;
   let best: (Placement & { cost: number }) | null = null;

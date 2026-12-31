@@ -7,14 +7,14 @@ import { posterUrl, type PersonCredit, type PersonDetail } from "@/lib/api";
 
 const GENDER: Record<number, string> = { 1: "Female", 2: "Male", 3: "Non-binary" };
 
-export function formatDate(d: string | null): string {
+function formatDate(d: string | null): string {
   if (!d) return "";
   const date = new Date(d);
   if (isNaN(date.getTime())) return d;
   return date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 }
 
-export function ageFrom(birth: string | null, death: string | null): number | null {
+function ageFrom(birth: string | null, death: string | null): number | null {
   if (!birth) return null;
   const b = new Date(birth);
   const ref = death ? new Date(death) : new Date();
