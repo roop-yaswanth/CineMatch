@@ -72,17 +72,21 @@ function votesOf(m: Recommendation): number {
   return m.imdb_votes ?? m.vote_count ?? 0;
 }
 
-/** Bayesian prominence score: blends IMDb score with cultural recognition (vote scale).
- *  Ensures globally & regionally prominent hit films rise to lead every stack. */
-function prominenceScore(m: Recommendation): number {
+/** IMDb rating pulled towards 6.5 by a 1,000-vote prior: a rating backed
+ *  by few votes counts for less (9.0 from 100 votes ≈ 6.7; 7.8 from 20,000
+ *  ≈ 7.7). The prior is small so regional films, whose vote counts run far
+ *  below Hollywood's, are not flattened. */
+function shrunkRating(m: Recommendation): number {
   const r = ratingOf(m);
-  const v = votesOf(m);
   if (r <= 0) return 0;
-  // Prior weight 1000 with a baseline rating of 6.5 to be responsive to regional volumes
-  const bayes = (v * r + 1000 * 6.5) / (v + 1000);
-  // Multiplicative prominence: quality × cultural footprint
-  // This heavily weights sheer vote volume so blockbusters dominate over niche high-rated films
-  return bayes * Math.log10(Math.max(v, 10));
+  const v = votesOf(m);
+  return (v * r + 1000 * 6.5) / (v + 1000);
+}
+
+/** Prominence: quality × cultural footprint (log of the vote count), so
+ *  widely seen hits lead a stack over niche high-rated films. */
+function prominenceScore(m: Recommendation): number {
+  return shrunkRating(m) * Math.log10(Math.max(votesOf(m), 10));
 }
 
 /** Interleaves an array of arrays round-robin deterministically. */
@@ -122,6 +126,9 @@ function computePersonalFit(buckets: Recommendation[][]): FitMap {
   }
   return fit;
 }
+
+/** How many cards at the head of a rail are drawn from its hit films. */
+const HIT_LEAD = 15;
 
 /** Weight of personal fit vs. acclaim when ordering a rail's hit lead. */
 const LEAD_FIT_WEIGHT = 0.65;
@@ -307,7 +314,14 @@ export function buildShelves(
   const takeFrom = (
     pool: Recommendation[],
     visibleCap: number,
-    opts: { minNeeded?: number; reserve?: number; seed?: string; skipHitLead?: boolean } = {}
+    opts: {
+      minNeeded?: number;
+      reserve?: number;
+      seed?: string;
+      skipHitLead?: boolean;
+      /** Re-order the hit lead (the first 15) without changing which titles are in it. */
+      leadSort?: (a: Recommendation, b: Recommendation) => number;
+    } = {}
   ): { movies: Recommendation[]; fullMovies?: Recommendation[] } | null => {
     const unused = dedupe(pool.filter((m) => !usedIds.has(recommendationId(m))));
     const minNeeded = opts.minNeeded ?? Math.min(visibleCap, MIN_SHELF);
@@ -316,7 +330,11 @@ export function buildShelves(
     // serves buckets hit-led already; re-assert here because category
     // filters (fresh-year sort, genre membership, gems window) reorder the
     // pool after it left the server.
-    const ordered = opts.skipHitLead ? unused : ensureHitLead(unused, 15, personalFit);
+    const ordered = opts.skipHitLead ? unused : ensureHitLead(unused, HIT_LEAD, personalFit);
+    if (opts.leadSort && !opts.skipHitLead) {
+      // Array.prototype.sort is stable: ties keep the fit × acclaim order.
+      ordered.splice(0, HIT_LEAD, ...ordered.slice(0, HIT_LEAD).sort(opts.leadSort));
+    }
     const movies = ordered.slice(0, visibleCap);
     const reserveCount = opts.reserve ?? 0;
     const deep = ordered.slice(visibleCap);
@@ -351,11 +369,17 @@ export function buildShelves(
       }
     }
 
+    // The See-all list starts with exactly what the rail shows (the
+    // exploration pick included), then continues into the reserve. Every
+    // title in either list is marked used: the exploration pick comes from
+    // beyond the reserve, and used to stay available to later rails, where
+    // it could appear a second time.
     const fullMovies =
       reserveCount > 0 && ordered.length > visibleCap
-        ? ordered.slice(0, Math.min(ordered.length, visibleCap + reserveCount))
+        ? dedupe([...movies, ...ordered.slice(0, visibleCap + reserveCount)])
         : undefined;
-    for (const m of fullMovies ?? movies) usedIds.add(recommendationId(m));
+    for (const m of movies) usedIds.add(recommendationId(m));
+    for (const m of fullMovies ?? []) usedIds.add(recommendationId(m));
     return { movies, fullMovies };
   };
 
@@ -711,7 +735,10 @@ export function buildShelves(
   const freshTaken = takeFrom(
     freshCandidates,
     THEME_VISIBLE,
-    { seed: "fresh", minNeeded: 10, reserve: OVERLAY_RESERVE }
+    // The lead is still the window's hits, but shown newest first: the hit
+    // ordering alone put three-year-old blockbusters ahead of this year's
+    // releases in a rail called "Fresh".
+    { seed: "fresh", minNeeded: 10, reserve: OVERLAY_RESERVE, leadSort: (a, b) => yearOf(b) - yearOf(a) }
   );
   if (freshTaken) {
     shelves.push({
@@ -736,9 +763,14 @@ export function buildShelves(
     }
   }
 
-  const topGenres = [...genreCounts.entries()]
-    .filter(([, count]) => count >= 10)
-    .sort((a, b) => b[1] - a[1])
+  // Which three genres get a rail. Pool frequency alone picks the same
+  // ones for everybody (most films are tagged Drama), so genres the user
+  // has actually rated up come first, in their order of preference; pool
+  // frequency fills what is left. A genre still needs 10 unused titles.
+  const viableGenres = [...genreCounts.entries()].filter(([, count]) => count >= 10);
+  const lovedRank = new Map((taste?.topGenres ?? []).map((g, i) => [g, i] as const));
+  const topGenres = viableGenres
+    .sort((a, b) => (lovedRank.get(a[0]) ?? Infinity) - (lovedRank.get(b[0]) ?? Infinity) || b[1] - a[1])
     .slice(0, 3)
     .map(([g]) => g);
 
@@ -755,7 +787,8 @@ export function buildShelves(
     if (!taken) return;
     shelves.push({
       id: `genre-${i}`,
-      eyebrow: i === 0 ? "Because you're into it" : undefined,
+      // Only claim it when the user's own ratings say so.
+      eyebrow: lovedRank.has(genre) ? "Because you're into it" : undefined,
       title: GENRE_SHELF_TITLES[genre] ?? `${genre} Spotlight`,
       variant: "poster",
       movies: taken.movies,
@@ -763,23 +796,35 @@ export function buildShelves(
     });
   });
 
-  /* ── 8 · Hidden gems (strictly preferred languages) ── */
+  /* ── 8 · Hidden gems (strictly preferred languages) ──
+     Ordered by the vote-shrunk IMDb rating blended with personal fit, and
+     kept in that order. The generic hit lead sorts by rating × log(votes),
+     which put the most-voted (least hidden) titles of the window first;
+     a raw rating sort instead rewards a 9.1 from 120 votes. Shrinking
+     towards 6.5 with a 1,000-vote prior discounts exactly those. */
+  const gemScore = (m: Recommendation): number => {
+    const quality = Math.min(1, Math.max(0, (shrunkRating(m) - 6) / 2.5));
+    const f = personalFit.get(recommendationId(m));
+    return f === undefined ? quality : 0.5 * quality + 0.5 * f;
+  };
+  const byGemScore = (a: Recommendation, b: Recommendation) => gemScore(b) - gemScore(a);
   let gemsCandidates = curatedSource
     .filter((m) => {
       const v = votesOf(m);
       return v >= 100 && v <= 45_000 && ratingOf(m) >= 6.8;
     })
-    .sort((a, b) => ratingOf(b) - ratingOf(a));
+    .sort(byGemScore);
 
   const gemsUnusedCount = gemsCandidates.filter((m) => !usedIds.has(Number(recommendationId(m)))).length;
   if (gemsUnusedCount < 12) {
     gemsCandidates = curatedSource
       .filter((m) => votesOf(m) <= 90_000 && ratingOf(m) >= 6.7)
-      .sort((a, b) => ratingOf(b) - ratingOf(a));
+      .sort(byGemScore);
   }
 
   const gemsTaken = takeFrom(gemsCandidates, THEME_VISIBLE, {
     seed: "gems",
+    skipHitLead: true,
     minNeeded: 10,
     reserve: OVERLAY_RESERVE,
   });
