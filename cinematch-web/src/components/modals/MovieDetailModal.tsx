@@ -84,7 +84,11 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   const [trailerFetched, setTrailerFetched] = useState(false);
   const [showTrailerPlayer, setShowTrailerPlayer] = useState(false);
   const [activePersonId, setActivePersonId] = useState<number | null>(null);
-  const [isMobile, setIsMobile] = useState(false);
+  // Read at first render, not in an effect: pages that mount the sheet at
+  // the moment it opens (Library, Search, Explore) otherwise start on the
+  // desktop entrance (opacity 0, scale 0.94), switch to the phone one a
+  // frame later, and stay invisible because the phone entrance only animates y.
+  const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth < 900);
   const [imdbLive, setImdbLive] = useState<ImdbTitle | null>(null);
   const [extras, setExtras] = useState<{ forId: number; data: FilmExtras | null } | null>(null);
   const similarRowRef = useRef<HTMLDivElement>(null);
