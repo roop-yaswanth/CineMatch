@@ -451,6 +451,10 @@ const SpotlightCard = memo(function SpotlightCard({
 
 /* ─── The row ─────────────────────────────────────────────────────── */
 
+/** Stand-in boxes drawn for a rail that has not come near the viewport:
+ *  enough to fill the widest screen's first page. */
+const RAIL_PLACEHOLDERS = 10;
+
 function decodeRailImage(event: SyntheticEvent<HTMLDivElement>) {
   const image = event.target;
   if (image instanceof HTMLImageElement) {
@@ -471,6 +475,7 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
   // Newly appended pages inherit the same eager loading immediately.
   const railNear = useInViewOnce(sectionRef, "900px");
   const preloadRail = !!priority || railNear;
+  const wideCards = shelf.variant === "ranked" || shelf.variant === "wide";
 
   useEffect(() => {
     const t = trackRef.current;
@@ -506,7 +511,7 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
       t.removeEventListener("scroll", updateEdges);
       ro.disconnect();
     };
-  }, [updateEdges, shelf.movies.length]);
+  }, [updateEdges, shelf.movies.length, preloadRail]);
 
   // A hidden "See all" anchor lives here so SectionHeader's pill can trigger
   // the overlay without threading another callback through the DOM order.
@@ -606,7 +611,21 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
 
       <div className="shelf-rail">
         <div ref={trackRef} className="shelf-track hide-scrollbar" role="list" aria-label={railName(shelf)} onLoadCapture={decodeRailImage}>
-          {shelf.variant === "spotlight"
+          {!preloadRail
+            // Far below the fold: boxes of the cards' size hold the rail's
+            // height. The real cards (about 38 elements each, 20-24 a rail)
+            // mount when the rail comes within 900px, at the moment its
+            // artwork starts loading. Mounting all fifteen rails up front
+            // put ~11,000 elements in the page before the first scroll.
+            ? Array.from({ length: Math.min(shelf.movies.length, RAIL_PLACEHOLDERS) }, (_, i) => (
+              <div role="listitem" key={i} className="shelf-cell" aria-hidden>
+                <div className={`shelf-card-wrap${wideCards ? " shelf-card-wrap--landscape" : ""}`}>
+                  <div className={`shelf-poster-box${wideCards ? " shelf-poster-box--landscape" : ""}`} />
+                  <div className="shelf-caption-space" />
+                </div>
+              </div>
+            ))
+            : shelf.variant === "spotlight"
             ? shelf.movies.map((m, i) => (
               <div role="listitem" key={recommendationId(m)} className="shelf-cell spotlight-cell">
                 <SpotlightCard
@@ -623,7 +642,7 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
                 <PosterCard
                   movie={m}
                   rank={shelf.variant === "ranked" ? i + 1 : undefined}
-                  landscape={shelf.variant === "ranked" || shelf.variant === "wide"}
+                  landscape={wideCards}
                   priority={priority && i < 4}
                   prefetch={preloadRail}
                   onOpen={openMovie}
@@ -631,7 +650,7 @@ function ShelfRowInner({ shelf, index, priority, onOpenMovie, onOpenShelf, onQui
                 />
               </div>
             ))}
-          {onLoadMore && hasMore && (
+          {preloadRail && onLoadMore && hasMore && (
             <div role="listitem" className="shelf-cell shelf-load-more-cell">
               <button
                 type="button"

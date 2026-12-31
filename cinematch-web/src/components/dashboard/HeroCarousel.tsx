@@ -60,6 +60,14 @@ function backdropSrcSet(src: string | null, lite = false): string | undefined {
   return lite ? `${w780} 780w, ${w1280} 1280w` : `${w780} 780w, ${w1280} 1280w, ${original} 3840w`;
 }
 
+/** TMDB has no backdrop size between w1280 and the original (up to 3840w,
+ *  1-3 MB each), so with `sizes="100vw"` every screen wider than 1280px,
+ *  the common 1366-1536px laptops included, downloaded the 4K file. Ordinary
+ *  (non-retina) screens up to 1536px now ask for a 1280px slot and get the
+ *  200-500 KB w1280, shown at most 1.2x its size under the hero's scrim;
+ *  retina and larger screens still get the original. */
+const HERO_SIZES = "(max-width: 1536px) and (max-resolution: 1.5dppx) 1280px, 100vw";
+
 /** Hero scrolled away (or tab hidden) this long: unload every trailer player.
  *  Each is a full YouTube page in its own process (~100-150 MB), and they
  *  used to stay loaded for the whole visit while people browsed the rails. */
@@ -155,6 +163,9 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onPalette 
   // Low-end devices warm only the showing player; other devices also warm
   // the next one. Keep background work bounded to at most two players.
   const [lowEnd] = useState(isLowEndDevice);
+  // Data Saver / 2G: never the multi-megabyte 4K backdrop either.
+  const [dataSaver] = useState(prefersSaveData);
+  const liteBackdrops = lowEnd || dataSaver;
   // Away from the hero for a while: release the players (see RELEASE_*_MS).
   // Coming back clears it at once (the effect's cleanup) and they re-warm.
   const away = offscreen || tabHidden;
@@ -278,13 +289,13 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onPalette 
   useEffect(() => {
     if (!nextBackdrop.src || away) return;
     const img = new Image();
-    const srcSet = backdropSrcSet(nextBackdrop.src, lowEnd);
+    const srcSet = backdropSrcSet(nextBackdrop.src, liteBackdrops);
     if (srcSet) {
-      img.sizes = "100vw";
+      img.sizes = HERO_SIZES;
       img.srcset = srcSet;
     }
     img.src = nextBackdrop.src;
-  }, [nextBackdrop.src, away, lowEnd]);
+  }, [nextBackdrop.src, away, liteBackdrops]);
 
   // ── Trailer pool ──
   // Primed players for the showing slide and the next one only (each player
@@ -369,7 +380,7 @@ export default function HeroCarousel({ movies, seenIds, onOpenDetail, onPalette 
       onPalette={onPalette}
       onOpenDetail={onOpenDetail}
       staticOnTouch={isTouch}
-      liteImages={lowEnd}
+      liteImages={liteBackdrops}
     />
   );
 
@@ -684,7 +695,7 @@ function HeroSlide({
         <img
           src={backdropUrl}
           srcSet={hasRealBackdrop ? backdropSrcSet(backdrop.src, liteImages) : undefined}
-          sizes="100vw"
+          sizes={HERO_SIZES}
           fetchPriority={priority ? "high" : undefined}
           decoding={priority ? "sync" : "async"}
           alt=""

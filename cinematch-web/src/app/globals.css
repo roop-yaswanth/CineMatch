@@ -6497,3 +6497,16 @@ a.tv-similar {
     font-size: 12px;
   }
 }
+
+/* Placeholder cards of a rail not yet near the viewport: the room a
+   caption takes (title, facts, reason), so the rail keeps its height when
+   the real cards mount. */
+.shelf-caption-space {
+  height: 68px;
+}
+
+@media (min-width: 1024px) {
+  .shelf-caption-space {
+    height: 74px;
+  }
+}
