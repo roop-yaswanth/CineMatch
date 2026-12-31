@@ -2,7 +2,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useEffect, useState, useRef } from "react";
 
 import { createPortal } from "react-dom";
-import { posterUrl, tmdbSrcSet, languageLabel, apiSimilarMovies, apiCredits, apiImdbTitle, readHistoryCache, writeHistoryCache, apiGetHistory, type Recommendation, type CastMember, type CrewMember, type ImdbTitle, type HistoryItem } from "@/lib/api";
+import { posterUrl, titleLogoUrl, tmdbSrcSet, languageLabel, apiSimilarMovies, apiCredits, apiImdbTitle, readHistoryCache, writeHistoryCache, apiGetHistory, type Recommendation, type CastMember, type CrewMember, type ImdbTitle, type HistoryItem } from "@/lib/api";
 import { PersonDetailOverlay } from "./PersonDetailOverlay";
 import WatchProvidersPanel, { REGION_TO_COUNTRY, fetchWatchProviders } from "@/components/WatchProvidersPanel";
 import Reveal from "@/components/ui/Reveal";
@@ -649,7 +649,7 @@ export default function MovieDetailModal({ isOpen, onClose, movie, onAction, onM
   const titleBlock = logoPath ? (
     <div style={{ marginBottom: "8px", marginTop: "2px" }}>
       <img
-        src={posterUrl(logoPath, "w500")}
+        src={titleLogoUrl(logoPath, "w500")}
         alt={movie.title}
         style={{
           maxHeight: isMobile ? "52px" : "68px",

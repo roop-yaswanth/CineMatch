@@ -9,7 +9,7 @@ import { preconnect } from "react-dom";
 
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 
-import { fetchTrailerKey, posterUrl, languageLabel, recommendationId, type Recommendation } from "@/lib/api";
+import { fetchTrailerKey, titleLogoUrl, languageLabel, recommendationId, type Recommendation } from "@/lib/api";
 import { useBackdrop, usePoster, useTitleLogo } from "@/lib/usePoster";
 import HeroTrailer from "@/components/dashboard/HeroTrailer";
 import { heroPalette, paletteSourceFor, type HeroPalette } from "@/lib/heroPalette";
@@ -739,7 +739,7 @@ function HeroSlide({
           >
             {liveLogo ? (
               <img
-                src={posterUrl(liveLogo, "w500")}
+                src={titleLogoUrl(liveLogo, "w500")}
                 alt={movie.title}
                 width={320}
                 height={68}

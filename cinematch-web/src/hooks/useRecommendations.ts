@@ -790,7 +790,12 @@ export function useRecommendations(
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
-  const anchors = useMemo(() => pickAnchors(history, liveAnchor, 2), [history, liveAnchor]);
+  // Own-language titles first: these rails are filled from the preferred
+  // languages only (the cross-language rail below bridges the others).
+  const anchors = useMemo(
+    () => pickAnchors(history, liveAnchor, 2, preferences.languages ?? []),
+    [history, liveAnchor, preferences.languages]
+  );
 
   useEffect(() => {
     if (!session?.session_id || anchors.length === 0) return;

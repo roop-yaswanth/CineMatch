@@ -124,11 +124,20 @@ function deriveAffinity(history: HistoryItem[], genres: Map<string, number>, lan
  * Up to `max` anchors for "Because you liked …" rails: a title liked in this
  * visit first (so the page visibly responds to the user), then the most
  * recent loves, then likes. History arrives newest-first from the API.
+ *
+ * With `preferred` (the user's languages), titles in those languages come
+ * first in each of those steps. An anchor rail is filled from the preferred
+ * languages only, so a recent love in another language used to head a rail
+ * of weak cross-language guesses ("Because you liked Mirchi": Minari, 8
+ * Mile) while good own-language anchors went unused. Other-language titles
+ * still anchor when nothing else is rated; bridging them is the
+ * cross-language rail's job (call without `preferred` for that).
  */
 export function pickAnchors(
   history: HistoryItem[],
   live: TasteAnchor | null,
-  max = 2
+  max = 2,
+  preferred: string[] = []
 ): TasteAnchor[] {
   const out: TasteAnchor[] = [];
   const seen = new Set<number>();
@@ -137,10 +146,11 @@ export function pickAnchors(
     seen.add(a.tmdbId);
     out.push(a);
   };
-  if (live) push(live);
-  const fromHistory = (rating: string) =>
+  const prefs = new Set(preferred.map((l) => l.toLowerCase()).filter(Boolean));
+  const inPrefs = (language?: string) => prefs.size === 0 || prefs.has((language ?? "").toLowerCase());
+  const fromHistory = (rating: string, own: boolean) =>
     history
-      .filter((h) => h.rating === rating && h.title)
+      .filter((h) => h.rating === rating && h.title && inPrefs(h.original_language) === own)
       .forEach((h) =>
         push({
           tmdbId: Number(h.tmdb_id),
@@ -150,8 +160,11 @@ export function pickAnchors(
           genre: h.primary_genre,
         })
       );
-  fromHistory("love");
-  fromHistory("like");
+  for (const own of prefs.size ? [true, false] : [true]) {
+    if (live && inPrefs(live.language) === own) push(live);
+    fromHistory("love", own);
+    fromHistory("like", own);
+  }
   return out;
 }
 

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 
-import { apiImdbTitle, languageLabel, posterUrl, type ImdbTitle } from "@/lib/api";
+import { apiImdbTitle, languageLabel, posterUrl, titleLogoUrl, type ImdbTitle } from "@/lib/api";
 import { pushBackHandler } from "@/lib/backStack";
 import { pauseHeroTrailers } from "@/lib/heroTrailerHold";
 import {
@@ -522,7 +522,7 @@ export default function TvDetailModal({ seed, onClose, onSelectShow, onSelectMov
       </div>
       {show?.logo_path ? (
         <img
-          src={posterUrl(show.logo_path, "w500")}
+          src={titleLogoUrl(show.logo_path, "w500")}
           alt={name}
           style={{ maxHeight: isMobile ? "52px" : "68px", maxWidth: isMobile ? "220px" : "320px", width: "auto", height: "auto", objectFit: "contain", objectPosition: "left", filter: "drop-shadow(0 2px 8px rgba(0,0,0,0.6))", margin: "2px 0 2px" }}
         />

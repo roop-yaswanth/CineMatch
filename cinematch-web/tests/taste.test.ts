@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { HistoryItem } from "../src/lib/api";
-import { deriveTaste } from "../src/lib/taste";
+import { deriveTaste, pickAnchors } from "../src/lib/taste";
 
 let nextId = 1;
 const rated = (rating: string, genre: string, language = "en", n = 1): HistoryItem[] =>
@@ -68,4 +68,18 @@ test("affinity is the spread of what the user rates up", () => {
   assert.deepEqual(a.languages, { en: 1 });
   assert.equal(a.recent, 4 / 6);
   assert.equal(a.classic, 2 / 6);
+});
+
+test("anchor rails prefer titles in the user's languages", () => {
+  const history = [...rated("love", "Action", "te", 3), ...rated("like", "Drama", "en", 2), ...rated("love", "Drama", "ja", 1)];
+  const langs = (preferred: string[], max = 2) => pickAnchors(history, null, max, preferred).map((a) => a.language);
+
+  assert.deepEqual(langs([]), ["te", "te"], "no preferences: recent loves, as before");
+  assert.deepEqual(langs(["en", "ja"]), ["ja", "en"], "a love in a preferred language, then a like");
+  assert.deepEqual(langs(["en", "ja"], 5), ["ja", "en", "en", "te", "te"], "other languages only after the preferred ones");
+  assert.deepEqual(langs(["ko"]), ["te", "te"], "nothing rated in the preferred language: fall back");
+
+  const live = { tmdbId: 999, title: "Just liked", language: "te" };
+  assert.equal(pickAnchors(history, live, 2, ["en", "ja"])[0].language, "ja", "a live like outside the languages does not jump the queue");
+  assert.equal(pickAnchors(history, { ...live, language: "en" }, 2, ["en", "ja"])[0].tmdbId, 999, "a live like inside them leads");
 });

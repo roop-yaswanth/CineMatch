@@ -1158,6 +1158,17 @@ export function posterUrl(path: string | null | undefined, size = "w500"): strin
   return `https://image.tmdb.org/t/p/${size}${path}`;
 }
 
+/**
+ * URL of a title-treatment logo. TMDB stores some logos (many recent
+ * releases) as SVG with a viewBox and no width or height. Such an image has
+ * no intrinsic size, so in the hero's flex title button it collapsed to 0x0
+ * and the slide showed no title at all. TMDB rasterises any SVG logo when it
+ * is asked for as .png at a sized path, and a PNG always has dimensions.
+ */
+export function titleLogoUrl(path: string | null | undefined, size = "w500"): string {
+  return posterUrl(path ? path.replace(/\.svg$/i, ".png") : path, size);
+}
+
 /* ─── TMDB artwork metadata (poster / backdrop / logo) ─────────────────
  * One cache for every `/api/tmdb?id=` lookup. Posters, backdrops and hero
  * logos all come from the same response, but used to be fetched through
