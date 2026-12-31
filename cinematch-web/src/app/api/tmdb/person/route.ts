@@ -70,8 +70,22 @@ export async function GET(req: NextRequest) {
     const cast = ((credits.cast || []) as TmdbCredit[]).map(mapCredit);
     const crew = ((credits.crew || []) as TmdbCredit[]).map(mapCredit);
 
-    // Known for: top by popularity (cast roles)
-    const knownFor = [...cast]
+    // Known for: the person's best-known work in the department they are
+    // known for. Cast credits alone gave a director a row of talk shows and
+    // award ceremonies (appearances as themselves), which are also dropped
+    // for actors. Falls back to all cast credits when that leaves too few.
+    const dept: string = person.known_for_department || "Acting";
+    const asSelf = (c: { character: string | null }) => /\b(self|himself|herself|themselves)\b/i.test(c.character || "");
+    const inDepartment = dept === "Acting" ? cast.filter((c) => !asSelf(c)) : crew.filter((c) => c.department === dept);
+    const seenKnown = new Set<string>();
+    const knownFor = (inDepartment.length >= 4 ? inDepartment : cast)
+      .filter((c) => {
+        // One card per title: a writer-director is credited twice.
+        const key = `${c.media_type}:${c.id}`;
+        if (seenKnown.has(key)) return false;
+        seenKnown.add(key);
+        return true;
+      })
       .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
       .slice(0, 12);
 

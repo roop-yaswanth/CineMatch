@@ -128,6 +128,7 @@ export function PersonContent({
         cast={data.cast}
         crew={data.crew}
         defaultByYear={actingByYear}
+        department={data.known_for_department}
         onSelectCredit={onSelectCredit}
       />
 
@@ -310,18 +311,19 @@ function Filmography({
   cast,
   crew,
   defaultByYear,
+  department,
   onSelectCredit,
 }: {
   cast: PersonCredit[];
   crew: PersonCredit[];
   defaultByYear: Array<[string, PersonCredit[]]>;
+  department?: string | null;
   onSelectCredit: (c: PersonCredit) => void;
 }) {
-  // Pick the most useful default: if the person has many more crew credits
-  // than acting (e.g. a director), open on Crew.
-  const initialTab: FilmoTab = cast.length === 0 && crew.length > 0
-    ? "crew"
-    : crew.length > cast.length * 2
+  // Open on the work the person is known for. A director's cast credits are
+  // mostly interviews and ceremonies, and can outnumber the films they made,
+  // so the department decides before the counts do.
+  const initialTab: FilmoTab = crew.length > 0 && (cast.length === 0 || (department && department !== "Acting") || crew.length > cast.length * 2)
     ? "crew"
     : "acting";
   const [tab, setTab] = useState<FilmoTab>(initialTab);
