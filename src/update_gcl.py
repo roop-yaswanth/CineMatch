@@ -286,22 +286,30 @@ def main(new_interactions_csv: str | None = None):
     model.load_state_dict(checkpoint["state_dict"])
     model.eval()
 
+    # Export what the model actually scores with, in the order the id maps use.
+    #  * forward() returns the propagated embeddings (mean of the LightGCN
+    #    layers). The raw ``*.embedding.weight`` tables are only layer 0 and
+    #    rank noticeably worse on the held-out set.
+    #  * RecBole re-numbers tokens internally: row 0 is [PAD], then tokens in
+    #    order of first appearance in the .inter file. ``user_id_map`` /
+    #    ``item_id_map`` index the *sorted* MovieLens ids instead, so rows must
+    #    be moved back or every backend lookup returns another title's vector
+    #    (measured: recall@10 0.002 misaligned vs 0.076 realigned; see
+    #    src/fix_xsimgcl_export.py).
     with torch.no_grad():
-        if hasattr(model, "user_embedding"):
-            user_emb = model.user_embedding.weight.cpu().numpy()
-        elif hasattr(model, "embedding_dict"):
-            user_emb = model.embedding_dict["user_emb"].weight.cpu().numpy()
-        else:
-            all_emb = model.get_ego_embeddings()
-            user_emb = all_emb[:dataset.user_num].cpu().numpy()
+        user_all, item_all = model.forward()
+    user_all = user_all.cpu().numpy()
+    item_all = item_all.cpu().numpy()
 
-        if hasattr(model, "item_embedding"):
-            item_emb = model.item_embedding.weight.cpu().numpy()
-        elif hasattr(model, "embedding_dict"):
-            item_emb = model.embedding_dict["item_emb"].weight.cpu().numpy()
-        else:
-            all_emb = model.get_ego_embeddings()
-            item_emb = all_emb[dataset.user_num:].cpu().numpy()
+    def to_map_order(rows: np.ndarray, field: str) -> np.ndarray:
+        tokens = dataset.field2id_token[field]  # tokens[0] == "[PAD]"
+        idx = np.asarray(tokens[1:], dtype=np.int64)  # our contiguous ids
+        out = np.zeros((len(idx), rows.shape[1]), dtype=np.float32)
+        out[idx] = rows[1:]
+        return out
+
+    user_emb = to_map_order(user_all, dataset.uid_field)
+    item_emb = to_map_order(item_all, dataset.iid_field)
 
     np.save(paths["user_emb"], user_emb)
     np.save(paths["item_emb"], item_emb)
