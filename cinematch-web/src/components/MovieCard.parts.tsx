@@ -2,24 +2,13 @@
 
 import { memo } from "react";
 import { mergeStyles, badgeStyles, typographyStyles } from "@/design-system/utils/styles";
-import { Score } from "@/design-system/components/Score";
+import { formatRuntime } from "./PosterCaption";
 import { languageLabel, type Movie, type Recommendation, type ExploreMovie } from "@/lib/api";
 
 type MovieLike = Movie | Recommendation | ExploreMovie;
 
 const NOW_MS = new Date().getTime();
 const CURRENT_YEAR = new Date().getFullYear();
-
-function formatRuntime(runtime?: number | string | null): string {
-  if (!runtime) return "";
-  const mins = typeof runtime === "string" ? parseInt(runtime, 10) : runtime;
-  if (!mins || isNaN(mins) || mins <= 0) return "";
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  if (h === 0) return `${m}m`;
-  if (m === 0) return `${h}h`;
-  return `${h}h ${m}m`;
-}
 
 interface StatusBadgeProps {
   movie: MovieLike;
@@ -128,7 +117,7 @@ export const PosterInfo = memo(function PosterInfo({ movie, showFullDate = false
 
 PosterInfo.displayName = "PosterInfo";
 /** Release status in words ("In Theatres", "Coming 21 Oct", "Upcoming"), or null. */
-function statusLabel(movie: MovieLike): string | null {
+export function statusLabel(movie: MovieLike): string | null {
   if ("status" in movie && movie.status) {
     if (movie.status === "In Theatres" || movie.status === "Now Playing") return "In Theatres";
   }
@@ -148,42 +137,3 @@ function statusLabel(movie: MovieLike): string | null {
   if (movie.year && Number(movie.year) > CURRENT_YEAR) return "Upcoming";
   return null;
 }
-
-interface CardCaptionProps {
-  movie: MovieLike;
-  rating?: string | null;
-}
-
-/**
- * Text under a grid poster, Apple Music/TV style: one line of title, one
- * quiet line of facts. Status and rating live here as words instead of
- * badges on the artwork, so the art stays clean.
- */
-export const CardCaption = memo(function CardCaption({ movie, rating }: CardCaptionProps) {
-  const status = statusLabel(movie);
-  const year = movie.year ? String(movie.year) : "";
-  const lang = movie.original_language ? languageLabel(movie.original_language) : "";
-  // Status replaces the year when present ("In Theatres" implies this year).
-  const when = status ?? year;
-  const parts: Array<{ key: string; text: string; className?: string }> = [];
-  if (when) parts.push({ key: "when", text: when });
-  // Language is dropped on 3-column phone grids (class hidden in CSS) so
-  // the line doesn't truncate; it's still in the detail view.
-  if (lang) parts.push({ key: "lang", text: lang, className: "card-caption-lang" });
-  return (
-    <div className="card-caption">
-      <p className="card-caption-title" title={movie.title}>{movie.title}</p>
-      <p className="card-caption-sub">
-        {rating && <Score source="imdb" value={rating} size="sm" />}
-        {parts.map((p, i) => (
-          <span key={p.key} className={p.className}>
-            {(i > 0 || rating) && <span aria-hidden="true"> · </span>}
-            {p.text}
-          </span>
-        ))}
-      </p>
-    </div>
-  );
-});
-
-CardCaption.displayName = "CardCaption";

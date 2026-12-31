@@ -2634,66 +2634,106 @@ a[role="button"]:active,
   width: 37.5%;
 }
 
-/* Title/meta block under the poster needs clear separation from the art. */
-/* Rail captions use the same rhythm as the grid captions: one line of
-   title, one quiet line of facts, close to the art. */
-.shelf-card-info {
-  margin-top: 8px;
+/* ── Poster caption (PosterCaption.tsx): title › facts › why ──────────
+   Three ranks, so the eye lands on the title first:
+     title   primary colour, semibold
+     facts   muted, regular, tabular digits; the IMDb number one step brighter
+     why     secondary colour with a warm spark, set apart by a little space
+   The facts row wraps and clips to one line, so a fact that does not fit
+   disappears whole instead of ending in "Japan…". */
+.pc {
+  width: 100%;
+  margin-top: 10px;
   padding: 0 2px;
+  text-align: left;
 }
 
-.shelf-card-info .poster-info-title {
-  margin: 0 0 2px;
+.pc-title {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 1.3;
-  display: block;
-  min-height: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: var(--color-text-primary);
 }
 
-.shelf-card-info .poster-info-meta-text {
-  margin: 0;
-  font-size: 11.5px;
-  font-weight: 400;
-  line-height: 1.35;
-}
-
-/* Why this card is in the rail ("Like Drishyam"): one quiet line, so the
-   recommender's reasoning shows without competing with the artwork. */
-.poster-info-reason {
+.pc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  height: 1.45em;
   margin: 3px 0 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.pc-meta > * {
+  flex: none;
+  white-space: nowrap;
+}
+
+.pc-meta > * + *::before {
+  content: "·";
+  margin: 0 0.42em;
+  color: var(--color-text-faint);
+}
+
+.pc-meta .ds-score {
+  color: var(--color-text-secondary);
+}
+
+.pc-reason {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 5px 0 0;
+  font-size: 11px;
   font-weight: 500;
   line-height: 1.35;
   color: var(--color-text-secondary);
 }
 
+.pc-reason > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pc-reason-mark {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  color: var(--color-accent-warm);
+}
+
 @media (min-width: 900px) {
-  .poster-info-reason {
-    font-size: 12px;
+  .pc-title {
+    font-size: 14px;
+  }
+
+  .pc-meta {
+    font-size: 12.5px;
+  }
+
+  .pc-reason {
+    font-size: 11.5px;
   }
 }
 
-/* The IMDb rating lives in the caption under the poster (as on grid
-   cards), so the artwork carries only the award pill. */
-.shelf-meta-rating {
-  display: inline;
+/* Quick actions sit above a grid card's award pill and badges. */
+.card-poster-frame .shelf-card-actions {
+  z-index: 12;
 }
 
 @media (max-width: 767px) {
-  /* ~106px cards: "IMDb 7.3 · 2013" under the poster, language and runtime
-     dropped so the line fits. */
-  .shelf-meta-extra {
-    display: none;
-  }
-
   /* Hover quick actions don't fit a phone-sized card. Real touch devices
      never show them anyway; tapping opens the detail sheet, whose
      full-size buttons rate and save. */
@@ -2714,16 +2754,6 @@ a[role="button"]:active,
 
   .shelf-title-chevron {
     opacity: 0.8 !important;
-  }
-}
-
-@media (min-width: 900px) {
-  .shelf-card-info .poster-info-title {
-    font-size: 14px;
-  }
-
-  .shelf-card-info .poster-info-meta-text {
-    font-size: 12.5px;
   }
 }
 
@@ -3680,74 +3710,6 @@ a[role="button"]:active,
 .card-poster-frame.is-loaded {
   animation: none !important;
   background: var(--color-surface) !important;
-}
-
-.card-caption {
-  width: 100%;
-  margin-top: 9px;
-  padding: 0 2px;
-  text-align: left;
-}
-
-.card-caption-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 500;
-  letter-spacing: -0.015em;
-  line-height: 1.3;
-  color: var(--color-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.card-caption-sub {
-  margin: 2px 0 0;
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.35;
-  color: var(--color-text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.card-caption-rating {
-  color: var(--color-text-secondary);
-}
-
-.card-caption-rating > span:first-child {
-  color: var(--color-rating);
-}
-
-/* Phone grids are three columns: tighter type, and the language fact
-   drops so the line reads "★ 7.4 · In Theatres" without truncating. */
-@media (max-width: 640px) {
-  .card-caption {
-    margin-top: 7px;
-  }
-
-  .card-caption-title {
-    font-size: 13px;
-  }
-
-  .card-caption-sub {
-    font-size: 11.5px;
-  }
-
-  .card-caption-lang {
-    display: none;
-  }
-}
-
-@media (min-width: 900px) {
-  .card-caption-title {
-    font-size: 14px;
-  }
-
-  .card-caption-sub {
-    font-size: 12.5px;
-  }
 }
 
 /* ── Privacy & legal surfaces ──────────────────────────────── */

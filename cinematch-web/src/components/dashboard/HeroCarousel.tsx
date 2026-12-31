@@ -1,5 +1,6 @@
 "use client";
 
+import { formatRuntime } from "@/components/PosterCaption";
 import { AwardPill, Score } from "@/design-system/components/Score";
 import { useAward } from "@/lib/awards";
 import { useImdbRating } from "@/lib/imdbRatings";
@@ -65,17 +66,6 @@ function backdropSrcSet(src: string | null, lite = false): string | undefined {
 const RELEASE_OFFSCREEN_MS = 20_000;
 const RELEASE_HIDDEN_MS = 60_000;
 
-function formatRuntime(minutes?: number | string | null): string {
-  if (!minutes) return "";
-  const num = typeof minutes === "number" ? minutes : parseFloat(String(minutes).replace(/[^\d.]/g, ""));
-  if (!Number.isFinite(num) || num <= 0) return "";
-  const h = Math.floor(num / 60);
-  const m = Math.round(num % 60);
-  if (h > 0) {
-    return m > 0 ? `${h}h ${m}m` : `${h}h`;
-  }
-  return `${m}m`;
-}
 
 interface Props {
   movies: Recommendation[];

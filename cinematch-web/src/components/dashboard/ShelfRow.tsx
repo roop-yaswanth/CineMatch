@@ -13,25 +13,14 @@ import { useMounted } from "@/lib/useMounted";
 import { languageLabel, recommendationId, tmdbSrcSet, type Recommendation } from "@/lib/api";
 import { usePoster, useBackdrop } from "@/lib/usePoster";
 import { useInViewOnce } from "@/lib/useInView";
-import { emojiBurst } from "@/lib/emojiBurst";
 import type { Shelf } from "./shelves";
-import { AwardPill, PosterScore, Score } from "@/design-system/components/Score";
+import { AwardPill, Score } from "@/design-system/components/Score";
+import HoverPreview from "./HoverPreview";
+import { PosterCaption, PosterQuickActions, ReactionTray, formatRuntime, react, type QuickAction } from "@/components/PosterCaption";
 import { useAward } from "@/lib/awards";
 import { useImdbRating } from "@/lib/imdbRatings";
 
-export type QuickAction = "dislike" | "like" | "love" | "watchlist";
-
-const NOW_MS = new Date().getTime();
-
-/** "142" → "2h 22m"; empty string hides the segment when runtime unknown. */
-function formatRuntime(minutes?: number | string | null): string {
-  if (!minutes) return "";
-  const num = typeof minutes === "number" ? minutes : parseFloat(String(minutes).replace(/[^\d.]/g, ""));
-  if (!Number.isFinite(num) || num <= 0) return "";
-  const h = Math.floor(num / 60);
-  const m = Math.round(num % 60);
-  return h > 0 ? `${h}h${m > 0 ? ` ${m}m` : ""}` : `${m}m`;
-}
+export type { QuickAction };
 
 interface ShelfRowProps {
   shelf: Shelf;
@@ -224,12 +213,8 @@ const PosterCard = memo(function PosterCard({
     onQuickAction?.(movie, action);
   };
 
-  const handlePortalQuick = (action: QuickAction) => {
-    handleMouseLeave();
-    onQuickAction?.(movie, action);
-  };
-
-  const genres = movie.genres?.length ? movie.genres.slice(0, 3) : movie.primary_genre ? [movie.primary_genre] : [];
+  const year = yearLabel(movie);
+  const runtime = formatRuntime(movie.runtime);
 
   return (
     <div
@@ -249,7 +234,7 @@ const PosterCard = memo(function PosterCard({
           type="button"
           className="card-hit"
           data-press="off"
-          aria-label={`${movie.title}${yearLabel(movie) ? ` (${yearLabel(movie)})` : ""} — open details`}
+          aria-label={`${movie.title}${year ? ` (${year})` : ""} — open details`}
         />
         <div className={`shelf-poster-box${landscape ? " shelf-poster-box--landscape" : ""}${imgLoaded ? " is-loaded" : ""}`}>
           {rank != null && (
@@ -288,451 +273,38 @@ const PosterCard = memo(function PosterCard({
           />
           {award && <AwardPill award={award.award} year={award.year} />}
 
-          {/* Standard Quick Actions on Poster */}
           {onQuickAction && (
-            <div className="shelf-card-actions" onMouseEnter={handleActionsMouseEnter}>
-              <div className="shelf-reaction-group">
-                <div className="shelf-reaction-tray" role="group" aria-label="Reaction options">
-                  <button
-                    type="button"
-                    className="shelf-reaction-item"
-                    aria-label={`Dislike ${movie.title}`}
-                    onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "dislike"); e.currentTarget.blur(); handleQuick("dislike"); }}
-                  >
-                    <span aria-hidden>🙁</span>
-                    <span className="shelf-tooltip">Not for me</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="shelf-reaction-item"
-                    aria-label={`Like ${movie.title}`}
-                    onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "like"); e.currentTarget.blur(); handleQuick("like"); }}
-                  >
-                    <span aria-hidden>😀</span>
-                    <span className="shelf-tooltip">I like this</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="shelf-reaction-item"
-                    aria-label={`Love ${movie.title}`}
-                    onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "love"); e.currentTarget.blur(); handleQuick("love"); }}
-                  >
-                    <span aria-hidden>😍</span>
-                    <span className="shelf-tooltip">Love this!</span>
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  className="shelf-action-btn shelf-action-btn--reaction"
-                  aria-label={`Rate ${movie.title}`}
-                  onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "like"); e.currentTarget.blur(); handleQuick("like"); }}
-                >
-                  <span aria-hidden style={{ fontSize: 16 }}>😀</span>
-                  <span className="shelf-tooltip">Rate</span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                className="shelf-action-btn shelf-action-btn--watchlist"
-                aria-label={`Add ${movie.title} to watchlist`}
-                onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "watchlist"); e.currentTarget.blur(); handleQuick("watchlist"); }}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-                </svg>
-                <span className="shelf-tooltip">Add to Watchlist</span>
-              </button>
-            </div>
+            <PosterQuickActions title={movie.title} onAction={handleQuick} onMouseEnter={handleActionsMouseEnter} />
           )}
         </div>
 
-        <div className="shelf-card-info">
-          <p className="poster-info-title">{movie.title}</p>
-          <p className="poster-info-meta-text">
-            {/* IMDb in the caption at every width (artwork keeps only the
-                award pill); phones drop language/runtime so it fits. */}
-            {imdb && (
-              <span className="shelf-meta-rating">
-                <Score source="imdb" value={imdb} size="sm" />
-                {yearLabel(movie) && <span aria-hidden="true"> · </span>}
-              </span>
-            )}
-            {[
-              { key: "year", text: yearLabel(movie), className: undefined },
-              { key: "lang", text: movie.original_language ? languageLabel(movie.original_language) : "", className: "shelf-meta-extra" },
-              { key: "runtime", text: formatRuntime(movie.runtime), className: "shelf-meta-extra" },
-            ]
-              .filter((p) => p.text)
-              .map((p, i) => (
-                <span key={p.key} className={p.className}>
-                  {i > 0 && <span aria-hidden="true"> · </span>}
-                  {p.text}
-                </span>
-              ))}
-          </p>
-          {movie.cardReason && <p className="poster-info-reason">{movie.cardReason}</p>}
-        </div>
+        <PosterCaption
+          title={movie.title}
+          rating={imdb}
+          facts={[year, movie.original_language ? languageLabel(movie.original_language) : "", runtime]}
+          reason={movie.cardReason}
+        />
       </div>
 
-      {/* ── EXPANDED PREVIEW PORTAL (Hover delay popup, viewport-clamped & smooth) ── */}
       {mounted && isHovered && coords && createPortal(
         <AnimatePresence>
-          <motion.div
-            initial={{ opacity: 0, scale: 0.92, y: 16, filter: "blur(8px)" }}
-            animate={{ opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
-            exit={{ opacity: 0, scale: 0.94, y: 8, transition: { duration: 0.22 } }}
-            transition={{ ...spring.smooth, opacity: { duration: 0.3, ease: "easeOut" }, filter: { duration: 0.4, ease: [0.16, 1, 0.3, 1] } }}
-            onMouseEnter={() => {
+          <HoverPreview
+            movie={movie}
+            coords={coords}
+            image={previewImage}
+            imdb={imdb}
+            award={award}
+            rank={rank}
+            year={year}
+            runtime={runtime}
+            onOpen={() => { handleMouseLeave(); onOpen(movie); }}
+            onQuick={onQuickAction ? handleQuick : undefined}
+            onEnter={() => {
               if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
               setIsHovered(true);
             }}
-            onMouseLeave={handleMouseLeave}
-            style={{
-              position: "fixed",
-              top: coords.top,
-              left: coords.left,
-              width: coords.width,
-              zIndex: 99999,
-              borderRadius: "16px",
-              // Fully opaque: at 0.98 the titles of the rail below showed
-              // through the bottom of the card.
-              background: "rgb(18, 19, 26)",
-              border: "1px solid rgba(255, 255, 255, 0.14)",
-              boxShadow: "0 24px 60px rgba(0, 0, 0, 0.9), 0 4px 20px rgba(0, 0, 0, 0.6)",
-              overflow: "hidden",
-              pointerEvents: "auto",
-              transformOrigin: "center center",
-              willChange: "transform, opacity",
-            }}
-          >
-            {/* Landscape Header (16:9) */}
-            <div
-              style={{
-                position: "relative",
-                width: "100%",
-                height: "170px",
-                overflow: "hidden",
-                cursor: "pointer",
-                background: "#0c0d12",
-              }}
-              onClick={() => {
-                handleMouseLeave();
-                onOpen(movie);
-              }}
-            >
-              <img
-                src={previewImage}
-                alt={movie.title}
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "cover",
-                  objectPosition: "center 25%",
-                }}
-              />
-              <div
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  background:
-                    "linear-gradient(to top, rgba(18, 19, 26, 1) 0%, rgba(18, 19, 26, 0.45) 45%, transparent 100%)",
-                }}
-              />
-
-              {imdb && <PosterScore value={imdb} className="ds-poster-score--hover" />}
-              {/* Optional rank badge */}
-              {rank != null && (
-                <span
-                  style={{
-                    position: "absolute",
-                    top: "10px",
-                    left: "10px",
-                    // Monochrome: the rank is information, not a brand colour.
-                    background: "rgba(255, 255, 255, 0.92)",
-                    borderRadius: "4px",
-                    padding: "3px 7px",
-                    fontSize: "11px",
-                    fontWeight: 800,
-                    color: "#0a0a0c",
-                    letterSpacing: "0.02em",
-                    fontVariantNumeric: "tabular-nums",
-                    boxShadow: "0 2px 8px rgba(0,0,0,0.5)",
-                  }}
-                >
-                  #{rank}
-                </span>
-              )}
-            </div>
-
-            {/* Content Body */}
-            <div
-              style={{
-                padding: "0 18px 16px",
-                marginTop: "-12px",
-                position: "relative",
-                display: "flex",
-                flexDirection: "column",
-                gap: "8px",
-              }}
-            >
-              {award && (
-                <div>
-                  <AwardPill award={award.award} year={award.year} placement="inline" size="md" />
-                </div>
-              )}
-              <h4
-                style={{
-                  margin: 0,
-                  fontSize: "16px",
-                  fontWeight: 700,
-                  color: "#ffffff",
-                  lineHeight: 1.25,
-                  letterSpacing: "-0.01em",
-                  cursor: "pointer",
-                  whiteSpace: "nowrap",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                }}
-                onClick={() => {
-                  handleMouseLeave();
-                  onOpen(movie);
-                }}
-              >
-                {movie.title}
-              </h4>
-
-              {/* Chips row */}
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", alignItems: "center" }}>
-                {(movie.status === "Upcoming" || (movie.release_date && new Date(movie.release_date).getTime() > NOW_MS)) ? (
-                  <span
-                    style={{
-                      fontSize: "11px",
-                      fontWeight: 700,
-                      padding: "2px 7px",
-                      borderRadius: "6px",
-                      background: "rgba(99, 102, 241, 0.25)",
-                      border: "1px solid rgba(99, 102, 241, 0.45)",
-                      color: "#a5b4fc",
-                    }}
-                  >
-                    Upcoming
-                  </span>
-                ) : yearLabel(movie) ? (
-                  <span
-                    style={{
-                      fontSize: "11.5px",
-                      fontWeight: 600,
-                      padding: "2px 7px",
-                      borderRadius: "6px",
-                      background: "rgba(255, 255, 255, 0.08)",
-                      color: "rgba(255, 255, 255, 0.88)",
-                    }}
-                  >
-                    {yearLabel(movie)}
-                  </span>
-                ) : null}
-
-                {movie.certification && (
-                  <span
-                    style={{
-                      fontSize: "11px",
-                      fontWeight: 700,
-                      padding: "1px 6px",
-                      borderRadius: "4px",
-                      border: "1px solid rgba(255, 255, 255, 0.25)",
-                      color: "rgba(255, 255, 255, 0.85)",
-                    }}
-                  >
-                    {movie.certification}
-                  </span>
-                )}
-
-                {movie.original_language && (
-                  <span
-                    style={{
-                      fontSize: "11.5px",
-                      fontWeight: 600,
-                      padding: "2px 7px",
-                      borderRadius: "6px",
-                      background: "rgba(255, 255, 255, 0.08)",
-                      color: "rgba(255, 255, 255, 0.88)",
-                    }}
-                  >
-                    {languageLabel(movie.original_language)}
-                  </span>
-                )}
-                {formatRuntime(movie.runtime) && (
-                  <span
-                    style={{
-                      fontSize: "11.5px",
-                      fontWeight: 500,
-                      padding: "2px 7px",
-                      borderRadius: "6px",
-                      background: "rgba(255, 255, 255, 0.08)",
-                      color: "rgba(255, 255, 255, 0.7)",
-                    }}
-                  >
-                    {formatRuntime(movie.runtime)}
-                  </span>
-                )}
-                {genres.slice(0, 2).map((g) => (
-                  <span
-                    key={g}
-                    style={{
-                      fontSize: "11.5px",
-                      fontWeight: 500,
-                      padding: "2px 7px",
-                      borderRadius: "6px",
-                      background: "rgba(255, 255, 255, 0.08)",
-                      color: "rgba(255, 255, 255, 0.7)",
-                    }}
-                  >
-                    {g}
-                  </span>
-                ))}
-              </div>
-
-              {/* Synopsis excerpt */}
-              {movie.overview && (
-                <p
-                  style={{
-                    margin: 0,
-                    fontSize: "12px",
-                    lineHeight: 1.45,
-                    color: "rgba(255, 255, 255, 0.68)",
-                    display: "-webkit-box",
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: "vertical",
-                    overflow: "hidden",
-                  }}
-                >
-                  {movie.overview}
-                </p>
-              )}
-
-              {/* Action Buttons: View, Rate emoji, Watchlist */}
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "4px" }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleMouseLeave();
-                    onOpen(movie);
-                  }}
-                  style={{
-                    flex: 1,
-                    height: "38px",
-                    padding: "0 16px",
-                    fontSize: "13px",
-                    fontWeight: 700,
-                    borderRadius: "999px",
-                    background: "#ffffff",
-                    color: "#000000",
-                    border: "none",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "6px",
-                    cursor: "pointer",
-                    transition: "transform 140ms ease, background-color 140ms ease",
-                  }}
-                  onMouseEnter={(e) => { e.currentTarget.style.background = "#f0f0f5"; e.currentTarget.style.transform = "scale(1.02)"; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.background = "#ffffff"; e.currentTarget.style.transform = "none"; }}
-                >
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="#000000">
-                    <polygon points="5 3 19 12 5 21 5 3" />
-                  </svg>
-                  <span>View Details</span>
-                </button>
-
-                {onQuickAction && (
-                  <>
-                    <div className="shelf-reaction-group" style={{ position: "relative" }}>
-                      <div className="shelf-reaction-tray" role="group" aria-label="Reaction options" style={{ bottom: "44px" }}>
-                        <button
-                          type="button"
-                          className="shelf-reaction-item"
-                          aria-label={`Dislike ${movie.title}`}
-                          onClick={(e) => { emojiBurst(e.currentTarget, "dislike"); handlePortalQuick("dislike"); }}
-                        >
-                          <span aria-hidden>🙁</span>
-                          <span className="shelf-tooltip">Not for me</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="shelf-reaction-item"
-                          aria-label={`Like ${movie.title}`}
-                          onClick={(e) => { emojiBurst(e.currentTarget, "like"); handlePortalQuick("like"); }}
-                        >
-                          <span aria-hidden>😀</span>
-                          <span className="shelf-tooltip">I like this</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="shelf-reaction-item"
-                          aria-label={`Love ${movie.title}`}
-                          onClick={(e) => { emojiBurst(e.currentTarget, "love"); handlePortalQuick("love"); }}
-                        >
-                          <span aria-hidden>😍</span>
-                          <span className="shelf-tooltip">Love this!</span>
-                        </button>
-                      </div>
-
-                      <button
-                        type="button"
-                        style={{
-                          width: "38px",
-                          height: "38px",
-                          borderRadius: "50%",
-                          background: "rgba(255, 255, 255, 0.10)",
-                          border: "1px solid rgba(255, 255, 255, 0.12)",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          cursor: "pointer",
-                          transition: "background-color 140ms ease, transform 140ms ease",
-                        }}
-                        onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255, 255, 255, 0.20)"; e.currentTarget.style.transform = "scale(1.05)"; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255, 255, 255, 0.10)"; e.currentTarget.style.transform = "none"; }}
-                        aria-label={`Rate ${movie.title}`}
-                        onClick={(e) => { emojiBurst(e.currentTarget, "like"); handlePortalQuick("like"); }}
-                      >
-                        <span aria-hidden style={{ fontSize: 16 }}>😀</span>
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      style={{
-                        width: "38px",
-                        height: "38px",
-                        borderRadius: "50%",
-                        background: "rgba(255, 255, 255, 0.10)",
-                        border: "1px solid rgba(255, 255, 255, 0.12)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        color: "#ffffff",
-                        cursor: "pointer",
-                        transition: "background-color 140ms ease, transform 140ms ease",
-                      }}
-                      onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255, 255, 255, 0.20)"; e.currentTarget.style.transform = "scale(1.05)"; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255, 255, 255, 0.10)"; e.currentTarget.style.transform = "none"; }}
-                      aria-label={`Add ${movie.title} to watchlist`}
-                      onClick={(e) => { emojiBurst(e.currentTarget, "watchlist"); handlePortalQuick("watchlist"); }}
-                    >
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                        <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-                      </svg>
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          </motion.div>
+            onLeave={handleMouseLeave}
+          />
         </AnimatePresence>,
         document.body
       )}
@@ -840,42 +412,14 @@ const SpotlightCard = memo(function SpotlightCard({
 
       <div className="spotlight-actions" style={{ display: "flex", alignItems: "center", gap: "10px" }}>
         <div className="shelf-reaction-group">
-          <div className="shelf-reaction-tray" role="group" aria-label="Reaction options">
-            <button
-              type="button"
-              className="shelf-reaction-item"
-              aria-label={`Dislike ${movie.title}`}
-              onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "dislike"); onQuickAction(movie, "dislike"); }}
-            >
-              <span aria-hidden>🙁</span>
-              <span className="shelf-tooltip">Not for me</span>
-            </button>
-            <button
-              type="button"
-              className="shelf-reaction-item"
-              aria-label={`Like ${movie.title}`}
-              onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "like"); onQuickAction(movie, "like"); }}
-            >
-              <span aria-hidden>😀</span>
-              <span className="shelf-tooltip">I like this</span>
-            </button>
-            <button
-              type="button"
-              className="shelf-reaction-item"
-              aria-label={`Love ${movie.title}`}
-              onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "love"); onQuickAction(movie, "love"); }}
-            >
-              <span aria-hidden>😍</span>
-              <span className="shelf-tooltip">Love this!</span>
-            </button>
-          </div>
+          <ReactionTray title={movie.title} onAction={(a) => onQuickAction(movie, a)} />
 
           <button
             type="button"
             className="glass-pill"
             style={{ fontSize: 12, fontWeight: 600, padding: "7px 14px", cursor: "pointer", color: "#fff", background: "rgba(255,255,255,0.14)", display: "inline-flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap" }}
             aria-label={`Rate ${movie.title}`}
-            onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "like"); onQuickAction(movie, "like"); }}
+            onClick={(e) => react(e, "like", (a) => onQuickAction(movie, a))}
           >
             <span>😀</span> Rate
           </button>
@@ -885,7 +429,7 @@ const SpotlightCard = memo(function SpotlightCard({
           type="button"
           className="glass-pill"
           style={{ fontSize: 12, fontWeight: 600, padding: "7px 14px", cursor: "pointer", color: "#fff", background: "rgba(255,255,255,0.14)", display: "inline-flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap" }}
-          onClick={(e) => { e.stopPropagation(); emojiBurst(e.currentTarget, "watchlist"); onQuickAction(movie, "watchlist"); }}
+          onClick={(e) => react(e, "watchlist", (a) => onQuickAction(movie, a))}
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />

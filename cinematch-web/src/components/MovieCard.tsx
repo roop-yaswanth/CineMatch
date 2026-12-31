@@ -1,36 +1,18 @@
 "use client";
 
 import { memo, useCallback, useRef, useState } from "react";
-import { motion, AnimatePresence, type Transition } from "framer-motion";
+import { motion, type Transition } from "framer-motion";
 import { usePoster } from "@/lib/usePoster";
 import { useInViewOnce } from "@/lib/useInView";
-import { emojiBurst } from "@/lib/emojiBurst";
-import { recommendationId, tmdbSrcSet, type Movie, type Recommendation, type ExploreMovie } from "@/lib/api";
-import { StatusBadge, PosterInfo, CardCaption } from "./MovieCard.parts";
+import { languageLabel, recommendationId, tmdbSrcSet, type Movie, type Recommendation, type ExploreMovie } from "@/lib/api";
+import { StatusBadge, PosterInfo, statusLabel } from "./MovieCard.parts";
+import { PosterCaption, PosterQuickActions, type QuickAction } from "./PosterCaption";
 import { AwardPill } from "@/design-system/components/Score";
 import { useAward } from "@/lib/awards";
 import { useImdbRating } from "@/lib/imdbRatings";
-type QuickAction = "dislike" | "like" | "love" | "watchlist";
 type ActionType = QuickAction;
 
 type MovieLike = Movie | Recommendation | ExploreMovie;
-
-type MotionDivProps = {
-  ref: React.RefObject<HTMLDivElement | null>;
-  onMouseEnter: () => void;
-  onMouseLeave: () => void;
-  onFocus: () => void;
-  onBlur: () => void;
-  onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => void;
-  tabIndex: number;
-  role: "button" | undefined;
-  "aria-label": string | undefined;
-  whileHover: React.CSSProperties | undefined;
-  transition: Transition;
-  className: string;
-  style: React.CSSProperties;
-  children: React.ReactNode;
-};
 
 export interface MovieCardProps {
   movie: MovieLike;
@@ -72,7 +54,7 @@ const imageStyle: React.CSSProperties = {
 
 // Restrained hover: a slight lift of the artwork only (the whole card used
 // to lift *and* scale on top of the artwork's own lift).
-const hoverStyle: React.CSSProperties = {
+const hoverStyle = {
   zIndex: 30,
 };
 
@@ -216,99 +198,13 @@ export const MovieCard = memo(function MovieCard({
         </div>
       )}
 
-      {/* Quick Actions on Poster on Hover */}
       {onQuickAction && !overlay && (
-        <div className="shelf-card-actions" style={{ zIndex: 12 }}>
-          <div className="shelf-reaction-group">
-            <div className="shelf-reaction-tray" role="group" aria-label="Reaction options">
-              <button
-                type="button"
-                className="shelf-reaction-item"
-                aria-label={`Dislike ${movie.title}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  emojiBurst(e.currentTarget, "dislike");
-                  e.currentTarget.blur();
-                  onQuickAction(movie, "dislike");
-                }}
-              >
-                <span aria-hidden>🙁</span>
-                <span className="shelf-tooltip">Not for me</span>
-              </button>
-              <button
-                type="button"
-                className="shelf-reaction-item"
-                aria-label={`Like ${movie.title}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  emojiBurst(e.currentTarget, "like");
-                  e.currentTarget.blur();
-                  onQuickAction(movie, "like");
-                }}
-              >
-                <span aria-hidden>😀</span>
-                <span className="shelf-tooltip">I like this</span>
-              </button>
-              <button
-                type="button"
-                className="shelf-reaction-item"
-                aria-label={`Love ${movie.title}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  emojiBurst(e.currentTarget, "love");
-                  e.currentTarget.blur();
-                  onQuickAction(movie, "love");
-                }}
-              >
-                <span aria-hidden>😍</span>
-                <span className="shelf-tooltip">Love this!</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              className={`shelf-action-btn ${
-                userRating === "love"
-                  ? "shelf-action-btn--loved"
-                  : userRating === "like"
-                  ? "shelf-action-btn--liked"
-                  : userRating === "dislike"
-                  ? "shelf-action-btn--disliked"
-                  : "shelf-action-btn--reaction"
-              }`}
-              aria-label={`Rate ${movie.title}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                e.currentTarget.blur();
-                onQuickAction(movie, userRating === "like" ? "dislike" : "like");
-              }}
-            >
-              <span aria-hidden style={{ fontSize: 16 }}>
-                {userRating === "love" ? "😍" : userRating === "like" ? "😀" : userRating === "dislike" ? "🙁" : "😀"}
-              </span>
-              <span className="shelf-tooltip">
-                {userRating === "love" ? "Loved!" : userRating === "like" ? "Liked" : userRating === "dislike" ? "Not for me" : "Rate"}
-              </span>
-            </button>
-          </div>
-
-          <button
-            type="button"
-            className={`shelf-action-btn shelf-action-btn--watchlist ${isWatchlist ? "shelf-action-btn--watchlisted" : ""}`}
-            aria-label={isWatchlist ? `Remove ${movie.title} from watchlist` : `Add ${movie.title} to watchlist`}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (!isWatchlist) emojiBurst(e.currentTarget, "watchlist");
-              e.currentTarget.blur();
-              onQuickAction(movie, "watchlist");
-            }}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill={isWatchlist ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-            </svg>
-            <span className="shelf-tooltip">{isWatchlist ? "In Watchlist" : "Add to Watchlist"}</span>
-          </button>
-        </div>
+        <PosterQuickActions
+          title={movie.title}
+          userRating={userRating}
+          isWatchlist={isWatchlist}
+          onAction={(action) => onQuickAction(movie, action)}
+        />
       )}
       {overlay && (
         <>
@@ -319,72 +215,40 @@ export const MovieCard = memo(function MovieCard({
     </motion.div>
   );
 
-  const renderCard = (props: MotionDivProps) => {
-    const motionProps: Record<string, unknown> = {
-      ref: props.ref,
-      onMouseEnter: props.onMouseEnter,
-      onMouseLeave: props.onMouseLeave,
-      onFocus: props.onFocus,
-      onBlur: props.onBlur,
-      onKeyDown: props.onKeyDown,
-      tabIndex: props.tabIndex,
-      role: props.role,
-      "aria-label": props["aria-label"],
-      whileHover: props.whileHover,
-      transition: props.transition,
-      className: props.className,
-      style: props.style,
-    };
-    return <motion.div {...motionProps}>{props.children}</motion.div>;
-  };
-
-  if (overlay) {
-    return renderCard({
-      ref: cardRef,
-      onMouseEnter: handleHoverStart,
-      onMouseLeave: handleHoverEnd,
-      onFocus: handleHoverStart,
-      onBlur: handleHoverEnd,
-      onKeyDown: handleKeyDown,
-      tabIndex,
-      role,
-      "aria-label": ariaLabel,
-      whileHover: cardMotionProps.whileHover,
-      transition: cardMotionProps.transition,
-      className: `relative flex flex-col items-center justify-center no-select w-full h-full ${className}`,
-      style: cardContainerStyle,
-      children: (
-        <>
-          {posterFrame}
-          <AnimatePresence>
-            {false && null}
-          </AnimatePresence>
-        </>
-      ),
-    });
-  }
-
-  return renderCard({
-    ref: cardRef,
-    onMouseEnter: handleHoverStart,
-    onMouseLeave: handleHoverEnd,
-    onFocus: handleHoverStart,
-    onBlur: handleHoverEnd,
-    onKeyDown: handleKeyDown,
-    tabIndex,
-    role,
-    "aria-label": ariaLabel,
-    whileHover: cardMotionProps.whileHover,
-    transition: cardMotionProps.transition,
-    className: `card-hover relative flex flex-col items-center no-select ${className}`,
-    style: cardContainerStyle,
-    children: (
-      <>
-        {posterFrame}
-        <CardCaption movie={movie} rating={imdb} />
-      </>
-    ),
-  });
+  return (
+    <motion.div
+      ref={cardRef}
+      onMouseEnter={handleHoverStart}
+      onMouseLeave={handleHoverEnd}
+      onFocus={handleHoverStart}
+      onBlur={handleHoverEnd}
+      onKeyDown={handleKeyDown}
+      tabIndex={tabIndex}
+      role={role}
+      aria-label={ariaLabel}
+      whileHover={cardMotionProps.whileHover}
+      transition={cardMotionProps.transition}
+      className={
+        overlay
+          ? `relative flex flex-col items-center justify-center no-select w-full h-full ${className}`
+          : `card-hover relative flex flex-col items-center no-select ${className}`
+      }
+      style={cardContainerStyle}
+    >
+      {posterFrame}
+      {!overlay && (
+        <PosterCaption
+          title={movie.title}
+          rating={imdb}
+          // Status replaces the year when present ("In Theatres" implies this year).
+          facts={[
+            statusLabel(movie) ?? (movie.year ? String(movie.year) : ""),
+            movie.original_language ? languageLabel(movie.original_language) : "",
+          ]}
+        />
+      )}
+    </motion.div>
+  );
 });
 
 MovieCard.displayName = "MovieCard";
