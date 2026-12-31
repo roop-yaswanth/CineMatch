@@ -139,9 +139,16 @@ test("genre rails follow the user's rated genres before pool frequency", () => {
   assert.equal(cold?.eyebrow, undefined);
 
   // A Western fan gets a Western rail first, although it is the rarest genre in the pool.
-  const taste: TasteSignals = { topGenres: ["Western"], topLanguages: [], rated: [] };
+  const taste: TasteSignals = { topGenres: ["Western"], topLanguages: [], avoidGenres: [], rated: [] };
   const warm = titleOf("genre-0", taste);
   assert.equal(warm?.title, "Outlaws & Open Plains");
   assert.equal(warm?.eyebrow, "Because you're into it");
   assert.equal(titleOf("genre-1", taste)?.eyebrow, undefined);
+
+  // Someone who keeps turning dramas down gets other genres first, although
+  // Drama is the most common genre in the pool.
+  const noDrama: TasteSignals = { topGenres: [], topLanguages: [], avoidGenres: ["Drama"], rated: [] };
+  const railTitles = ["genre-0", "genre-1", "genre-2"].map((id) => titleOf(id, noDrama)?.title);
+  assert.ok(!railTitles.includes("Powerful Dramas"), `no drama rail: ${railTitles.join(" | ")}`);
+  assert.equal(railTitles.filter(Boolean).length, 3, "still three genre rails");
 });

@@ -63,13 +63,15 @@ function yearOf(m: Recommendation): number {
   return Number.isFinite(y) ? y : 0;
 }
 
-/** IMDb-first quality signal — mirrors the app-wide IMDb-only policy. */
+/** IMDb-only quality signal, as everywhere else in the app: a title IMDb
+ *  has no rating for is unverified (0), never backfilled from TMDB's
+ *  vote_average / vote_count. */
 function ratingOf(m: Recommendation): number {
-  return m.imdb_rating ?? m.vote_average ?? 0;
+  return m.imdb_rating ?? 0;
 }
 
 function votesOf(m: Recommendation): number {
-  return m.imdb_votes ?? m.vote_count ?? 0;
+  return m.imdb_votes ?? 0;
 }
 
 /** IMDb rating pulled towards 6.5 by a 1,000-vote prior: a rating backed
@@ -768,9 +770,16 @@ export function buildShelves(
   // has actually rated up come first, in their order of preference; pool
   // frequency fills what is left. A genre still needs 10 unused titles.
   const viableGenres = [...genreCounts.entries()].filter(([, count]) => count >= 10);
+  // A genre the user keeps turning down goes last: it gets a rail only when
+  // fewer than three others are viable, so the page never loses a rail.
   const lovedRank = new Map((taste?.topGenres ?? []).map((g, i) => [g, i] as const));
+  const avoided = new Set(taste?.avoidGenres ?? []);
+  const genreRank = (g: string) => (avoided.has(g) ? Infinity : lovedRank.get(g) ?? Number.MAX_SAFE_INTEGER);
   const topGenres = viableGenres
-    .sort((a, b) => (lovedRank.get(a[0]) ?? Infinity) - (lovedRank.get(b[0]) ?? Infinity) || b[1] - a[1])
+    .sort((a, b) => {
+      const ra = genreRank(a[0]), rb = genreRank(b[0]);
+      return (ra === rb ? 0 : ra < rb ? -1 : 1) || b[1] - a[1];
+    })
     .slice(0, 3)
     .map(([g]) => g);
 

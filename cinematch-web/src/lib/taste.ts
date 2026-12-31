@@ -7,10 +7,15 @@ import { languageLabel, type HistoryItem, type Recommendation } from "@/lib/api"
  * match percentage.
  */
 export interface TasteSignals {
-  /** Primary genres of loved/liked titles, most frequent first. */
+  /** Primary genres the user rates up, strongest first. Dislikes count
+   *  against a genre, so one the user is split on does not qualify. */
   topGenres: string[];
-  /** Original languages of loved/liked titles, most frequent first. */
+  /** Original languages the user rates up, strongest first (dislikes count
+   *  against, as for genres). */
   topLanguages: string[];
+  /** Primary genres the user has turned down more than they have taken up:
+   *  never claimed as a favourite, and last in line for a rail of their own. */
+  avoidGenres: string[];
   /** Loved then liked titles, newest first: what a card can be "like". */
   rated: { title: string; genre?: string; language?: string }[];
 }
@@ -22,8 +27,6 @@ export interface TasteAnchor {
   language?: string;
   genre?: string;
 }
-
-const POSITIVE = new Set(["love", "like"]);
 
 /** BGE-M3 cosine (overview embeddings) above which a pick reads as "like"
  *  a rated title. The backend sends the nearest one whatever its cosine.
@@ -39,21 +42,38 @@ function rankKeys(counts: Map<string, number>, min = 1): string[] {
     .map(([k]) => k);
 }
 
+/** Net weight of one rating: a love counts double a like, and a dislike
+ *  cancels one like. Skips and watchlist adds say nothing about taste. */
+const RATING_WEIGHT: Record<string, number> = { love: 2, like: 1, dislike: -1 };
+
+/** A genre is "avoided" only on repeated evidence: one disliked drama is a
+ *  verdict on that film, not on dramas. */
+const AVOID_MIN_DISLIKES = 2;
+
 export function deriveTaste(history: HistoryItem[]): TasteSignals {
   const genres = new Map<string, number>();
   const langs = new Map<string, number>();
+  const genreDislikes = new Map<string, number>();
   for (const h of history) {
-    if (!POSITIVE.has(h.rating)) continue;
-    const w = h.rating === "love" ? 2 : 1;
-    if (h.primary_genre) genres.set(h.primary_genre, (genres.get(h.primary_genre) ?? 0) + w);
+    const w = RATING_WEIGHT[h.rating];
+    if (!w) continue;
+    if (h.primary_genre) {
+      genres.set(h.primary_genre, (genres.get(h.primary_genre) ?? 0) + w);
+      if (w < 0) genreDislikes.set(h.primary_genre, (genreDislikes.get(h.primary_genre) ?? 0) + 1);
+    }
     if (h.original_language) langs.set(h.original_language, (langs.get(h.original_language) ?? 0) + w);
   }
+  // Most-disliked first; only genres whose dislikes outweigh the likes.
+  const avoidGenres = [...genreDislikes.entries()]
+    .filter(([g, n]) => n >= AVOID_MIN_DISLIKES && (genres.get(g) ?? 0) < 0)
+    .sort((a, b) => (genres.get(a[0]) ?? 0) - (genres.get(b[0]) ?? 0))
+    .map(([g]) => g);
   const rated = ["love", "like"].flatMap((r) =>
     history
       .filter((h) => h.rating === r && h.title)
       .map((h) => ({ title: h.title, genre: h.primary_genre, language: h.original_language }))
   );
-  return { topGenres: rankKeys(genres, 2), topLanguages: rankKeys(langs, 2), rated };
+  return { topGenres: rankKeys(genres, 2), topLanguages: rankKeys(langs, 2), avoidGenres, rated };
 }
 
 /**
